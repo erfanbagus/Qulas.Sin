@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account profile containing PII such as email address, accessible only by the owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "provider": { "type": "string", "enum": ["google", "password"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "provider", "createdAt", "updatedAt"]
+    },
+    "PublicCreatorProfile": {
+      "title": "PublicCreatorProfile",
+      "description": "Public creator card information without PII, readable by anyone browsing the Marketplace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "MarketplaceItem": {
+      "title": "MarketplaceItem",
+      "description": "Published Qulas component, component bundle, flow, or flow with bundled components on the Marketplace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "itemType": { "type": "string", "enum": ["component", "bundle", "flow", "flow_bundle"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "tags": { "type": "array" },
+        "pricingType": { "type": "string", "enum": ["free", "paid"] },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "enum": ["IDR", "USD"] },
+        "previewIcon": { "type": "string", "maxLength": 20000 },
+        "nodeCount": { "type": "number" },
+        "componentCount": { "type": "number" },
+        "hasTour": { "type": "boolean" },
+        "payload": { "type": "object" },
+        "downloads": { "type": "number" },
+        "likes": { "type": "number" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "authorName",
+        "itemType",
+        "title",
+        "description",
+        "category",
+        "pricingType",
+        "price",
+        "currency",
+        "nodeCount",
+        "componentCount",
+        "hasTour",
+        "payload",
+        "downloads",
+        "likes",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAcquisition": {
+      "title": "UserAcquisition",
+      "description": "Record of a free claim or purchase of a marketplace listing owned by the buyer.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "itemType": { "type": "string", "enum": ["component", "bundle", "flow", "flow_bundle"] },
+        "pricingType": { "type": "string", "enum": ["free", "paid"] },
+        "pricePaid": { "type": "number" },
+        "currency": { "type": "string", "enum": ["IDR", "USD"] },
+        "acquiredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "buyerId", "ownerId", "title", "itemType", "pricingType", "pricePaid", "currency", "acquiredAt"]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Cloud-synced Qulas workspace storing flows, custom components, and examples per authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "version": { "type": "string", "maxLength": 40 },
+        "data": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "data", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only private user profile storing email and account metadata."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicCreatorProfile" },
+      "description": "Public creator profile info displayed on Marketplace listings."
+    },
+    "/marketplaceItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MarketplaceItem" },
+      "description": "Community Marketplace listings (components, bundles, flows, and flows with components)."
+    },
+    "/users/{userId}/acquisitions/{itemId}": {
+      "schema": { "$ref": "#/entities/UserAcquisition" },
+      "description": "Per-user record of acquired/claimed/purchased Marketplace items."
+    },
+    "/users/{userId}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Per-user cloud-saved Qulas workspace (flows, components, examples)."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Qulas Flow Studio",
+  "description": "Fast, responsive visual flow-logic editor with dark mode, IndexedDB persistence, grouping, custom node builder, and marketplace templates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

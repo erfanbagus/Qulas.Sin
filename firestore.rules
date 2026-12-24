@@ -1,0 +1,239 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidUserPrivateProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'provider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'bio', 'provider', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && data.provider is string && data.provider in ['google', 'password']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'bio', 'updatedAt'])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list && tags.size() <= 10 && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 32));
+    }
+
+    function isValidMarketplaceItem(data, itemId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'authorName', 'itemType', 'title', 'description',
+          'category', 'pricingType', 'price', 'currency', 'nodeCount',
+          'componentCount', 'hasTour', 'payload', 'downloads', 'likes',
+          'published', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'authorName', 'authorPhoto', 'itemType', 'title',
+          'description', 'category', 'tags', 'pricingType', 'price', 'currency',
+          'previewIcon', 'nodeCount', 'componentCount', 'hasTour', 'payload',
+          'downloads', 'likes', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == itemId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhoto' in data) || (data.authorPhoto is string && data.authorPhoto.size() <= 500))
+        && data.itemType is string && data.itemType in ['component', 'bundle', 'flow', 'flow_bundle', 'theme', 'plugin']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 1000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && (!('tags' in data) || isValidTagsList(data.tags))
+        && data.pricingType is string && data.pricingType in ['free', 'paid']
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && (data.pricingType != 'free' || data.price == 0)
+        && data.currency is string && data.currency in ['IDR', 'USD']
+        && (!('previewIcon' in data) || (data.previewIcon is string && data.previewIcon.size() <= 20000))
+        && data.nodeCount is number && data.nodeCount >= 0 && data.nodeCount <= 2000
+        && data.componentCount is number && data.componentCount >= 0 && data.componentCount <= 500
+        && data.hasTour is bool
+        && data.payload is map
+        && data.downloads is number && data.downloads >= 0
+        && data.likes is number && data.likes >= 0
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAcquisition(data, uid, itemId) {
+      return data.keys().hasAll([
+          'itemId', 'buyerId', 'ownerId', 'title', 'itemType',
+          'pricingType', 'pricePaid', 'currency', 'acquiredAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'buyerId', 'ownerId', 'title', 'itemType',
+          'pricingType', 'pricePaid', 'currency', 'acquiredAt'
+        ])
+        && data.itemId is string && data.itemId == itemId && isValidId(data.itemId)
+        && data.buyerId is string && data.buyerId == uid && data.buyerId == request.auth.uid
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.itemType is string && data.itemType in ['component', 'bundle', 'flow', 'flow_bundle', 'theme', 'plugin']
+        && data.pricingType is string && data.pricingType in ['free', 'paid']
+        && data.pricePaid is number && data.pricePaid >= 0 && data.pricePaid <= 100000000
+        && data.currency is string && data.currency in ['IDR', 'USD']
+        && data.acquiredAt is timestamp;
+    }
+
+    function isValidWorkspace(data, uid, workspaceId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'data', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'version', 'data', 'updatedAt'])
+        && data.id is string && data.id == workspaceId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && (!('version' in data) || (data.version is string && data.version.size() <= 40))
+        && data.data is map
+        && data.updatedAt is timestamp;
+    }
+
+    // Private user profiles (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().provider == existing().provider
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'bio', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // User's acquired/claimed/purchased marketplace items
+      match /acquisitions/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.buyerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(itemId)
+          && isOwner(userId)
+          && isValidAcquisition(incoming(), userId, itemId)
+          && incoming().acquiredAt == request.time
+          && exists(/databases/$(database)/documents/marketplaceItems/$(itemId));
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      // User's cloud-saved Qulas workspaces (owner-only)
+      match /workspaces/{workspaceId} {
+        allow get: if isValidId(userId) && isValidId(workspaceId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(workspaceId)
+          && isOwner(userId)
+          && isValidWorkspace(incoming(), userId, workspaceId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(workspaceId)
+          && isOwner(userId)
+          && isValidWorkspace(incoming(), userId, workspaceId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'version', 'data', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(workspaceId) && isOwner(userId);
+      }
+    }
+
+    // Public creator profiles (no PII)
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Community Marketplace items
+    match /marketplaceItems/{itemId} {
+      allow get: if isValidId(itemId) && (resource.data.published == true || isOwner(resource.data.ownerId));
+      allow list: if resource.data.published == true || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidMarketplaceItem(incoming(), itemId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().downloads == 0
+        && incoming().likes == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidMarketplaceItem(incoming(), itemId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner edits listing details
+          (existing().ownerId == request.auth.uid
+            && incoming().downloads == existing().downloads
+            && incoming().likes == existing().likes
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'authorPhoto', 'itemType', 'title', 'description',
+              'category', 'tags', 'pricingType', 'price', 'currency',
+              'previewIcon', 'nodeCount', 'componentCount', 'hasTour',
+              'payload', 'published', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Any signed-in user increments download counter by exactly +1
+          (existing().published == true
+            && incoming().downloads == existing().downloads + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['downloads', 'updatedAt']))
+          ||
+          // Tier 2: Any signed-in user likes/unlikes by +/- 1
+          (existing().published == true
+            && (incoming().likes == existing().likes + 1 || incoming().likes == existing().likes - 1)
+            && incoming().likes >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt']))
+        );
+      allow delete: if isValidId(itemId) && isOwner(existing().ownerId);
+    }
+  }
+}

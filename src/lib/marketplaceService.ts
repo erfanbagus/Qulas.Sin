@@ -1,0 +1,367 @@
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import type {
+  Currency,
+  ItemType,
+  MarketplaceItem,
+  MarketplacePayload,
+  PricingType,
+  UserAcquisition,
+  UserProfile,
+} from '../types/marketplace';
+
+function makeSafeId(prefix = 'item'): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+/** Recursively strip `undefined` values so Firestore accepts nested maps cleanly. */
+function cleanForFirestore<T>(val: T): T {
+  if (val === undefined) return null as unknown as T;
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => cleanForFirestore(item)) as unknown as T;
+  }
+  const out: Record<string, any> = {};
+  Object.entries(val as Record<string, any>).forEach(([k, v]) => {
+    if (v !== undefined) {
+      out[k] = cleanForFirestore(v);
+    }
+  });
+  return out as T;
+}
+
+export async function syncUserProfile(user: User, provider: 'google' | 'password'): Promise<UserProfile> {
+  const uid = user.uid;
+  const displayName = (user.displayName || user.email?.split('@')[0] || 'Qulas Creator').slice(0, 80);
+  const email = (user.email || `${uid}@users.local`).slice(0, 160);
+  const photoURL = (user.photoURL || '').slice(0, 500);
+
+  const privateRef = doc(db, 'users', uid);
+  const publicRef = doc(db, 'publicProfiles', uid);
+
+  try {
+    const existing = await getDoc(privateRef);
+    if (!existing.exists()) {
+      await setDoc(privateRef, {
+        uid,
+        displayName,
+        email,
+        photoURL,
+        bio: '',
+        provider,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(privateRef, {
+        displayName,
+        email,
+        photoURL,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+
+  try {
+    const existingPub = await getDoc(publicRef);
+    if (!existingPub.exists()) {
+      await setDoc(publicRef, {
+        uid,
+        displayName,
+        photoURL,
+        bio: '',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(publicRef, {
+        displayName,
+        photoURL,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `publicProfiles/${uid}`);
+  }
+
+  return { uid, displayName, email, photoURL, provider };
+}
+
+export async function loginWithGoogle(): Promise<UserProfile> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  return syncUserProfile(cred.user, 'google');
+}
+
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string
+): Promise<UserProfile> {
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (name.trim()) {
+    await updateProfile(cred.user, { displayName: name.trim().slice(0, 80) });
+  }
+  return syncUserProfile(cred.user, 'password');
+}
+
+export async function loginWithEmail(email: string, password: string): Promise<UserProfile> {
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return syncUserProfile(cred.user, 'password');
+}
+
+export async function logoutAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function fetchMarketplaceItems(): Promise<MarketplaceItem[]> {
+  const path = 'marketplaceItems';
+  try {
+    const q = query(
+      collection(db, path),
+      where('published', '==', true),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    const rows: MarketplaceItem[] = [];
+    snap.forEach((d) => {
+      rows.push({ id: d.id, ...(d.data() as Omit<MarketplaceItem, 'id'>) });
+    });
+    rows.sort((a, b) => {
+      const ta = a.createdAt?.seconds || 0;
+      const tb = b.createdAt?.seconds || 0;
+      return tb - ta;
+    });
+    return rows;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchMyPublishedItems(uid: string): Promise<MarketplaceItem[]> {
+  const path = 'marketplaceItems';
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerId', '==', uid),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const rows: MarketplaceItem[] = [];
+    snap.forEach((d) => {
+      rows.push({ id: d.id, ...(d.data() as Omit<MarketplaceItem, 'id'>) });
+    });
+    return rows;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchMyAcquisitions(uid: string): Promise<UserAcquisition[]> {
+  const path = `users/${uid}/acquisitions`;
+  try {
+    const q = query(collection(db, path), where('buyerId', '==', uid), limit(100));
+    const snap = await getDocs(q);
+    const rows: UserAcquisition[] = [];
+    snap.forEach((d) => rows.push(d.data() as UserAcquisition));
+    return rows;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export interface PublishInput {
+  itemType: ItemType;
+  title: string;
+  description: string;
+  category: string;
+  tags: string[];
+  pricingType: PricingType;
+  price: number;
+  currency: Currency;
+  previewIcon?: string;
+  nodeCount: number;
+  componentCount: number;
+  hasTour: boolean;
+  payload: MarketplacePayload;
+}
+
+export async function publishMarketplaceItem(
+  user: UserProfile,
+  input: PublishInput
+): Promise<MarketplaceItem> {
+  const id = makeSafeId('qls');
+  const path = `marketplaceItems/${id}`;
+  const cleanTags = input.tags
+    .map((t) => t.trim().slice(0, 32))
+    .filter(Boolean)
+    .slice(0, 10);
+
+  const safePrice = input.pricingType === 'free' ? 0 : Math.max(0, Math.min(100000000, Number(input.price) || 0));
+
+  const docData = {
+    id,
+    ownerId: user.uid,
+    authorName: (user.displayName || 'Qulas Creator').slice(0, 80),
+    authorPhoto: (user.photoURL || '').slice(0, 500),
+    itemType: input.itemType,
+    title: input.title.trim().slice(0, 100),
+    description: input.description.trim().slice(0, 1000),
+    category: (input.category || 'Automation').trim().slice(0, 50),
+    tags: cleanTags,
+    pricingType: input.pricingType,
+    price: safePrice,
+    currency: input.currency,
+    previewIcon: (input.previewIcon || '').slice(0, 20000),
+    nodeCount: Math.max(0, Math.min(2000, Math.round(input.nodeCount || 0))),
+    componentCount: Math.max(0, Math.min(500, Math.round(input.componentCount || 0))),
+    hasTour: Boolean(input.hasTour),
+    payload: cleanForFirestore(input.payload),
+    downloads: 0,
+    likes: 0,
+    published: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'marketplaceItems', id), docData);
+    return {
+      ...docData,
+      createdAt: { seconds: Math.floor(Date.now() / 1000) },
+      updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+    } as MarketplaceItem;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMarketplaceItem(itemId: string): Promise<void> {
+  const path = `marketplaceItems/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'marketplaceItems', itemId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function recordAcquisitionAndDownload(
+  user: UserProfile,
+  item: MarketplaceItem
+): Promise<void> {
+  const acqPath = `users/${user.uid}/acquisitions/${item.id}`;
+  try {
+    const acqRef = doc(db, 'users', user.uid, 'acquisitions', item.id);
+    const existing = await getDoc(acqRef);
+    if (!existing.exists()) {
+      await setDoc(acqRef, {
+        itemId: item.id,
+        buyerId: user.uid,
+        ownerId: item.ownerId,
+        title: item.title.slice(0, 100),
+        itemType: item.itemType,
+        pricingType: item.pricingType,
+        pricePaid: item.pricingType === 'free' ? 0 : item.price,
+        currency: item.currency,
+        acquiredAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, acqPath);
+  }
+
+  try {
+    await updateDoc(doc(db, 'marketplaceItems', item.id), {
+      downloads: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `marketplaceItems/${item.id}`);
+  }
+}
+
+export async function toggleItemLike(itemId: string, delta: 1 | -1): Promise<void> {
+  const path = `marketplaceItems/${itemId}`;
+  try {
+    await updateDoc(doc(db, 'marketplaceItems', itemId), {
+      likes: increment(delta),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export interface WorkspacePayload {
+  flow: any[];
+  components: any[];
+  examples?: any[];
+}
+
+export async function saveUserWorkspace(
+  uid: string,
+  workspaceData: WorkspacePayload,
+  workspaceId = 'default',
+  title = 'Qulas Workspace'
+): Promise<void> {
+  const path = `users/${uid}/workspaces/${workspaceId}`;
+  const safeData = cleanForFirestore({
+    flow: Array.isArray(workspaceData.flow) ? workspaceData.flow : [],
+    components: Array.isArray(workspaceData.components) ? workspaceData.components : [],
+    examples: Array.isArray(workspaceData.examples) ? workspaceData.examples : [],
+  });
+  try {
+    await setDoc(doc(db, 'users', uid, 'workspaces', workspaceId), {
+      id: workspaceId,
+      ownerId: uid,
+      title: (title || 'Qulas Workspace').slice(0, 100),
+      version: '2.1',
+      data: safeData,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function loadUserWorkspace(
+  uid: string,
+  workspaceId = 'default'
+): Promise<WorkspacePayload | null> {
+  const path = `users/${uid}/workspaces/${workspaceId}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'workspaces', workspaceId));
+    if (!snap.exists()) return null;
+    const raw = snap.data()?.data;
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      flow: Array.isArray(raw.flow) ? raw.flow : [],
+      components: Array.isArray(raw.components) ? raw.components : [],
+      examples: Array.isArray(raw.examples) ? raw.examples : [],
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
