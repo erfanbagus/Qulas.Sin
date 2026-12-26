@@ -1714,9 +1714,9 @@
             builtin: false,
             name: 'Kenari AI',
             type: 'openai_compat',
-            model: 'kenari-coder',
+            model: 'glm-4-7-flash:free',
             apiKey: '',
-            baseUrl: 'https://api.kenari.ai/v1',
+            baseUrl: 'https://kenari.id/v1',
             endpointPath: '/chat/completions',
             secretEnvName: 'KENARI_API_KEY',
             temperature: 0.6,
@@ -1765,12 +1765,12 @@
             builtin: false,
             name: 'Kenari TTS',
             type: 'openai_tts',
-            model: 'kenari-tts',
+            model: 'gemini-3-8-flash-lite-tts',
             voice: 'alloy',
             language: 'id-ID',
             responseFormat: 'mp3',
             apiKey: '',
-            baseUrl: 'https://api.kenari.ai/v1',
+            baseUrl: 'https://kenari.id/v1',
             endpointPath: '/audio/speech',
             secretEnvName: 'KENARI_API_KEY',
             authHeader: 'Authorization',
@@ -1785,11 +1785,21 @@
       const defaults = this.getDefaultAIProviderStore();
       if (!parsed || typeof parsed !== 'object') return defaults;
 
+      const migrateLegacyKenari = (p, isTts) => {
+        const next = { ...p, apiKey: String(p?.apiKey || '') };
+        if (next.baseUrl === 'https://api.kenari.ai/v1') {
+          next.baseUrl = 'https://kenari.id/v1';
+          if (!isTts && next.model === 'kenari-coder') next.model = 'glm-4-7-flash:free';
+          if (isTts && next.model === 'kenari-tts') next.model = 'gemini-3-8-flash-lite-tts';
+        }
+        return next;
+      };
+
       const textList = Array.isArray(parsed.textProviders) && parsed.textProviders.length > 0
-        ? parsed.textProviders.map((p) => ({ ...p, apiKey: String(p?.apiKey || '') }))
+        ? parsed.textProviders.map((p) => migrateLegacyKenari(p, false))
         : defaults.textProviders;
       const ttsList = Array.isArray(parsed.ttsProviders) && parsed.ttsProviders.length > 0
-        ? parsed.ttsProviders.map((p) => ({ ...p, apiKey: String(p?.apiKey || '') }))
+        ? parsed.ttsProviders.map((p) => migrateLegacyKenari(p, true))
         : defaults.ttsProviders;
 
       if (!textList.some((p) => p.id === 'gemini')) textList.unshift(defaults.textProviders[0]);
@@ -2168,14 +2178,14 @@
       const makePreset = (kind, preset) => {
         const ts = Date.now().toString(36);
         if (kind === 'text') {
-          if (preset === 'kenari') return { id: `kenari-${ts}`, builtin: false, name: 'Kenari AI', type: 'openai_compat', model: 'kenari-coder', apiKey: '', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/chat/completions', secretEnvName: 'KENARI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'kenari') return { id: `kenari-${ts}`, builtin: false, name: 'Kenari AI', type: 'openai_compat', model: 'glm-4-7-flash:free', apiKey: '', baseUrl: 'https://kenari.id/v1', endpointPath: '/chat/completions', secretEnvName: 'KENARI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           if (preset === 'openrouter') return { id: `openrouter-${ts}`, builtin: false, name: 'OpenRouter', type: 'openai_compat', model: 'openai/gpt-4o-mini', apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENROUTER_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           if (preset === 'groq') return { id: `groq-${ts}`, builtin: false, name: 'Groq', type: 'openai_compat', model: 'llama-3.3-70b-versatile', apiKey: '', baseUrl: 'https://api.groq.com/openai/v1', endpointPath: '/chat/completions', secretEnvName: 'GROQ_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           if (preset === 'openai') return { id: `openai-${ts}`, builtin: false, name: 'OpenAI', type: 'openai_compat', model: 'gpt-4o-mini', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           if (preset === 'ollama') return { id: `ollama-${ts}`, builtin: false, name: 'Ollama (Lokal Dev)', type: 'openai_compat', model: 'qwen2.5-coder:7b', apiKey: '', baseUrl: 'http://127.0.0.1:11434/v1', endpointPath: '/chat/completions', secretEnvName: '', temperature: 0.5, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           return { id: `custom-txt-${ts}`, builtin: false, name: 'Custom AI Provider', type: 'openai_compat', model: 'gpt-4o-mini', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
         }
-        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'kenari-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'gemini-3-8-flash-lite-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://kenari.id/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
         return { id: `custom-tts-${ts}`, builtin: false, name: 'Custom TTS Provider', type: 'openai_tts', model: 'tts-1', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/audio/speech', secretEnvName: 'OPENAI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
       };
 

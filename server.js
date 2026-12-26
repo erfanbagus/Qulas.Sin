@@ -132,16 +132,27 @@ async function proxyCustomTextCompletion(params, env, allowLocalhost = false) {
     temperature: typeof params.temperature === "number" ? params.temperature : 0.6,
     ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
   };
-  const upstream = await fetch(fullUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload)
-  });
+  let upstream;
+  try {
+    upstream = await fetch(fullUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    return {
+      status: 502,
+      body: { error: `Gagal menghubungi provider (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+    };
+  }
   const rawText = await upstream.text();
   if (!upstream.ok) {
+    const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(rawText);
+    const errMsg = isCfDns ? `Provider upstream tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider error (${upstream.status}): ${rawText.slice(0, 320)}`;
     return {
-      status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
-      body: { error: `Provider error (${upstream.status}): ${rawText.slice(0, 320)}` }
+      status: outStatus,
+      body: { error: errMsg }
     };
   }
   let data;
@@ -185,16 +196,27 @@ async function proxyCustomTts(params, env, allowLocalhost = false) {
     ...typeof params.speed === "number" ? { speed: Math.max(0.5, Math.min(2, params.speed)) } : {},
     ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
   };
-  const upstream = await fetch(fullUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload)
-  });
+  let upstream;
+  try {
+    upstream = await fetch(fullUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    return {
+      status: 502,
+      body: { error: `Gagal menghubungi provider TTS (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+    };
+  }
   if (!upstream.ok) {
     const errText = await upstream.text();
+    const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(errText);
+    const errMsg = isCfDns ? `Provider TTS tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider TTS error (${upstream.status}): ${errText.slice(0, 320)}`;
     return {
-      status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
-      body: { error: `Provider TTS error (${upstream.status}): ${errText.slice(0, 320)}` }
+      status: outStatus,
+      body: { error: errMsg }
     };
   }
   const contentType = upstream.headers.get("content-type") || "audio/mpeg";
