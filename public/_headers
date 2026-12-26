@@ -1,0 +1,5 @@
+/qulas.html
+  Cache-Control: no-cache
+
+/qulas-studio-ext.*
+  Cache-Control: no-cache
