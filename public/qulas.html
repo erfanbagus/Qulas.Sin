@@ -1974,7 +1974,8 @@
                     </a>
                     <a href="#" onclick="mip4U.global.openSaveModal(event); document.querySelectorAll('.nav-dropdown.open').forEach(el=>el.classList.remove('open')); return false;" class="block px-4 py-2 text-sm text-${mip.theme.set}-600 hover:bg-${mip.theme.set}-100 ">Export Workspace (JSON)</a>
                     <a href="#" onclick="mip4U.global.openLoadModal(event); document.querySelectorAll('.nav-dropdown.open').forEach(el=>el.classList.remove('open')); return false;" class="block px-4 py-2 text-sm text-${mip.theme.set}-600 hover:bg-${mip.theme.set}-100 ">Import Workspace (JSON)</a>
-                    <a href="#" onclick="if(window.QulasExt&&window.QulasExt.openAISettingsModal)window.QulasExt.openAISettingsModal(); document.querySelectorAll('.nav-dropdown.open').forEach(el=>el.classList.remove('open')); return false;" class="block px-4 py-2 text-sm text-${mip.theme.set}-600 hover:bg-${mip.theme.set}-100 ">AI &amp; TTS Settings</a>
+                    <a href="#" onclick="if(window.QulasExt&&window.QulasExt.openAISettingsModal)window.QulasExt.openAISettingsModal('text'); document.querySelectorAll('.nav-dropdown.open').forEach(el=>el.classList.remove('open')); return false;" class="block px-4 py-2 text-sm text-${mip.theme.set}-600 hover:bg-${mip.theme.set}-100 font-semibold border-t border-${mip.theme.set}-300">AI Provider Manager (Text &amp; Code)</a>
+                    <a href="#" onclick="if(window.QulasExt&&window.QulasExt.openAISettingsModal)window.QulasExt.openAISettingsModal('tts'); document.querySelectorAll('.nav-dropdown.open').forEach(el=>el.classList.remove('open')); return false;" class="block px-4 py-2 text-sm text-${mip.theme.set}-600 hover:bg-${mip.theme.set}-100 ">TTS AI Provider Manager</a>
                 </div>
             </div>
             <div class="nav-dropdown relative group flex items-center justify-start md:justify-center">

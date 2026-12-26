@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTts } from './cloudflare/customProvider.ts';
 
 dotenv.config();
 
@@ -345,6 +346,113 @@ async function startServer() {
       return res.status(500).json({
         error: error?.message || 'Gagal menghasilkan suara Gemini TTS.',
       });
+    }
+  });
+
+  app.get('/api/ai/secrets-status', (req, res) => {
+    const rawKeys = String(req.query?.keys || '');
+    const extra = rawKeys
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    return res.json({ secrets: getSecretsStatus(process.env, extra) });
+  });
+
+  app.post('/api/ai/custom-text', async (req, res) => {
+    try {
+      const mode = String(req.body?.mode || 'component');
+      const prompt = String(req.body?.prompt || '').trim();
+      const language = String(req.body?.language || 'id').trim();
+      const provider = req.body?.provider || {};
+
+      if (!prompt && mode !== 'test') {
+        return res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
+      }
+
+      let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
+      let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+
+      if (mode === 'test') {
+        systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
+        userPrompt = 'Ping';
+      } else if (mode === 'flow') {
+        const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 80) : [];
+        const paletteSummary = palette.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          ports: Array.isArray(c.ports)
+            ? c.ports.map((p: any, idx: number) => ({ portId: p.portId || `port-${idx}`, type: p.type }))
+            : [],
+          stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
+        }));
+        systemInstruction = FLOW_SYSTEM_INSTRUCTION;
+        userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+      } else if (mode === 'tour_script') {
+        systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${req.body?.componentName || ''}\nDescription: ${req.body?.description || ''}\nRecorded actions:\n${JSON.stringify(req.body?.steps || [], null, 2)}`;
+      }
+
+      const allowLocalhost = process.env.NODE_ENV !== 'production';
+      const result = await proxyCustomTextCompletion(
+        {
+          baseUrl: provider.baseUrl,
+          endpointPath: provider.endpointPath || '/chat/completions',
+          model: provider.model,
+          secretEnvName: provider.secretEnvName || '',
+          systemInstruction,
+          userPrompt,
+          temperature: typeof provider.temperature === 'number' ? provider.temperature : 0.6,
+          extraBody: provider.extraBody,
+          authHeader: provider.authHeader,
+          authPrefix: provider.authPrefix,
+        },
+        process.env,
+        allowLocalhost
+      );
+
+      if (result.status !== 200) {
+        return res.status(result.status).json(result.body);
+      }
+
+      if (mode === 'test') {
+        return res.json({ ok: true, model: result.body.rawModel, sample: String(result.body.text || '').slice(0, 120) });
+      }
+
+      const parsed = JSON.parse(extractJsonText(result.body.text));
+      return res.json(parsed);
+    } catch (error: any) {
+      console.error('[Custom AI Text Error]', error);
+      return res.status(500).json({ error: error?.message || 'Gagal memproses respons JSON dari provider.' });
+    }
+  });
+
+  app.post('/api/ai/custom-tts', async (req, res) => {
+    try {
+      const provider = req.body?.provider || {};
+      const allowLocalhost = process.env.NODE_ENV !== 'production';
+      const result = await proxyCustomTts(
+        {
+          baseUrl: provider.baseUrl,
+          endpointPath: provider.endpointPath || '/audio/speech',
+          model: provider.model,
+          voice: req.body?.voice || provider.voice,
+          text: req.body?.text,
+          language: req.body?.language || provider.language,
+          speed: typeof req.body?.speed === 'number' ? req.body.speed : provider.speed,
+          responseFormat: provider.responseFormat || 'mp3',
+          secretEnvName: provider.secretEnvName || '',
+          extraBody: provider.extraBody,
+          authHeader: provider.authHeader,
+          authPrefix: provider.authPrefix,
+        },
+        process.env,
+        allowLocalhost
+      );
+      return res.status(result.status).json(result.body);
+    } catch (error: any) {
+      console.error('[Custom AI TTS Error]', error);
+      return res.status(500).json({ error: error?.message || 'Gagal menghasilkan suara dari provider TTS.' });
     }
   });
 

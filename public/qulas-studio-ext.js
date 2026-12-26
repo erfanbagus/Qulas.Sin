@@ -1174,13 +1174,13 @@
           modal.className = 'fixed inset-0 z-[10500] hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4';
           modal.innerHTML = `
             <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
-              <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <div>
+              <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div class="min-w-0">
                   <h3 class="text-base font-bold">AQULAS AI Architect</h3>
-                  <p class="text-xs text-slate-500 dark:text-slate-400">Buat komponen kustom atau seluruh flow otomatis dengan Gemini</p>
+                  <p id="qs-ai-studio-subtitle" class="text-xs text-slate-500 dark:text-slate-400 truncate">Buat komponen kustom atau seluruh flow otomatis</p>
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="QulasExt.openAISettingsModal()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Atur model AI &amp; TTS">⚙ AI</button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" id="qs-ai-active-prov-btn" onclick="QulasExt.openAISettingsModal('text')" class="qs-aip-trigger-btn" title="Pilih atau kelola Text &amp; Code AI Provider">⚙ AI Provider</button>
                   <button onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 dark:hover:text-white text-lg px-2">✕</button>
                 </div>
               </div>
@@ -1189,12 +1189,15 @@
                   <button type="button" id="qs-ai-tab-comp" onclick="QulasExt.setAIMode('component')">Komponen</button>
                   <button type="button" id="qs-ai-tab-flow" onclick="QulasExt.setAIMode('flow')">Flow (Otomasi)</button>
                 </div>
-                <div class="flex items-center justify-between gap-3">
-                  <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Bahasa Output</label>
-                  <select id="qs-ai-lang" class="text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-slate-50 dark:bg-slate-800">
-                    <option value="id">Bahasa Indonesia</option>
-                    <option value="en">English</option>
-                  </select>
+                <div class="flex items-center justify-between gap-3 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Bahasa Output</label>
+                    <select id="qs-ai-lang" class="text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-slate-50 dark:bg-slate-800">
+                      <option value="id">Bahasa Indonesia</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+                  <button type="button" onclick="QulasExt.openAISettingsModal('text')" class="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline">Ganti / Atur Provider Text &amp; Code →</button>
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Deskripsi</label>
@@ -1210,6 +1213,7 @@
           `;
           document.body.appendChild(modal);
         }
+        QulasExt.syncAIProviderBadges();
         QulasExt.setAIMode(mode);
         const st = document.getElementById('qs-ai-status');
         if (st) st.classList.add('hidden');
@@ -1231,21 +1235,33 @@
           QulasExt.toast('Tulis deskripsi terlebih dahulu.', 'error');
           return;
         }
+        const textProv = QulasExt.getActiveTextProvider ? QulasExt.getActiveTextProvider() : { id: 'gemini', type: 'gemini', name: 'Gemini', model: 'gemini-helium' };
+        const provLabel = `${textProv.name || textProv.id} · ${textProv.model || ''}`;
         btn.disabled = true;
         btn.textContent = 'Generating...';
         statusEl.className = 'text-xs rounded-lg px-3 py-2 border border-sky-300 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300';
         statusEl.textContent = QulasExt.aiMode === 'component'
-          ? 'Sedang merancang komponen dengan Gemini...'
-          : 'Sedang merancang flow dan koneksi dengan Gemini...';
+          ? `Sedang merancang komponen dengan ${textProv.name}...`
+          : `Sedang merancang flow dan koneksi dengan ${textProv.name}...`;
         statusEl.classList.remove('hidden');
 
-        const aiSettings = QulasExt.getAISettings ? QulasExt.getAISettings() : { aiModel: 'gemini-helium' };
         try {
+          const isGemini = textProv.type === 'gemini';
+          let customProvPayload = textProv;
+          if (!isGemini) {
+            let parsedExtra;
+            try { parsedExtra = QulasExt.parseExtraBodySafe(textProv.extraBody); } catch (e) { throw new Error('Extra JSON Body pada provider tidak valid.'); }
+            customProvPayload = { ...textProv, extraBody: parsedExtra };
+          }
           if (QulasExt.aiMode === 'component') {
-            const res = await fetch('/api/gemini/generate-component', {
+            const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
+            const body = isGemini
+              ? { prompt, language, model: textProv.model }
+              : { mode: 'component', prompt, language, provider: customProvPayload };
+            const res = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ prompt, language, model: aiSettings.aiModel }),
+              body: JSON.stringify(body),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Gagal generate komponen');
@@ -1261,7 +1277,7 @@
             document.getElementById('qs-ai-studio-modal').classList.add('hidden');
             // Ensure component editor & staging drawer are visible so user can inspect 1-by-1
             mip.global.toggleStagingModal(true);
-            QulasExt.toast(`${comps.length} komponen berhasil dibuat (${aiSettings.aiModel})! Buka View / Edit satu per satu.`, 'success');
+            QulasExt.toast(`${comps.length} komponen berhasil dibuat (${provLabel})! Buka View / Edit satu per satu.`, 'success');
           } else {
             // Build palette summary from current sidebar components
             const palette = [];
@@ -1281,17 +1297,21 @@
               });
             });
 
-            const res = await fetch('/api/gemini/generate-flow', {
+            const endpoint = isGemini ? '/api/gemini/generate-flow' : '/api/ai/custom-text';
+            const body = isGemini
+              ? { prompt, palette, language, model: textProv.model }
+              : { mode: 'flow', prompt, palette, language, provider: customProvPayload };
+            const res = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ prompt, palette, language, model: aiSettings.aiModel }),
+              body: JSON.stringify(body),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Gagal generate flow');
 
             QulasExt.applyGeneratedFlow(data, language);
             document.getElementById('qs-ai-studio-modal').classList.add('hidden');
-            QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat (${aiSettings.aiModel})!`, 'success');
+            QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat (${provLabel})!`, 'success');
           }
         } catch (err) {
           statusEl.className = 'text-xs rounded-lg px-3 py-2 border border-red-300 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300';
@@ -1463,6 +1483,7 @@
               <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Rekam gerakan asli Anda saat merangkai komponen ini menjadi flow beserta cerita suara TTS untuk pengguna lain.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="qs-tour-active-tts-btn" onclick="QulasExt.openAISettingsModal('tts')" class="qs-aip-trigger-btn" title="Pilih atau kelola TTS AI Provider">⚙ TTS: ${QulasExt.escapeHtml(this.getActiveTtsProvider().name)}</button>
               <button type="button" onclick="QulasExt.startTourRecording()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-red-600 hover:bg-red-700 text-white">● Mulai Rekam Gerakan</button>
               <button type="button" onclick="QulasExt.autoGenerateTourNarration()" class="px-3.5 py-2 text-xs font-semibold rounded-lg border border-sky-500/40 text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/30">Buat Naskah dengan AI</button>
               <button type="button" onclick="QulasExt.playTour(QulasExt.tour.currentDraft)" ${d.steps.length === 0 ? 'disabled' : ''} class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white">▶ Putar Tour TTS</button>
@@ -1537,18 +1558,37 @@
         this.toast('Rekam atau tambahkan minimal 1 langkah dulu.', 'error');
         return;
       }
+      const textProv = this.getActiveTextProvider();
       const compName = document.getElementById('ce-inp-name')?.value || 'Komponen';
-      this.toast('Membuat naskah narasi TTS dengan Gemini...', 'info');
+      this.toast(`Membuat naskah narasi TTS dengan ${textProv.name}...`, 'info');
       try {
-        const res = await fetch('/api/gemini/generate-tour-script', {
+        const isGemini = textProv.type === 'gemini';
+        let customProvPayload = textProv;
+        if (!isGemini) {
+          let parsedExtra;
+          try { parsedExtra = this.parseExtraBodySafe(textProv.extraBody); } catch (e) { throw new Error('Extra JSON Body pada provider tidak valid.'); }
+          customProvPayload = { ...textProv, extraBody: parsedExtra };
+        }
+        const endpoint = isGemini ? '/api/gemini/generate-tour-script' : '/api/ai/custom-text';
+        const payload = isGemini
+          ? {
+              componentName: compName,
+              description: d.description,
+              language: d.language === 'id-ID' ? 'id' : 'en',
+              steps: d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary })),
+            }
+          : {
+              mode: 'tour_script',
+              componentName: compName,
+              description: d.description,
+              language: d.language === 'id-ID' ? 'id' : 'en',
+              steps: d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary })),
+              provider: customProvPayload,
+            };
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            componentName: compName,
-            description: d.description,
-            language: d.language === 'id-ID' ? 'id' : 'en',
-            steps: d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary })),
-          }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Gagal membuat naskah');
@@ -1624,150 +1664,903 @@
       this.toast(`Rekaman selesai (${this.tour.currentDraft.steps.length} langkah). Edit cerita atau klik Buat Naskah AI!`, 'success');
     },
 
-    // --- AI SETTINGS (GEMINI TTS DEFAULT, BROWSER FALLBACK, CREATE MODEL) ---
-    getAISettings() {
-      const defaults = {
-        ttsProvider: 'gemini', // 'gemini' | 'browser'
-        ttsVoice: 'Kore', // Kore | Puck | Charon | Fenrir | Zephyr
-        ttsLang: 'id-ID', // id-ID | en-US
-        aiModel: 'gemini-helium', // gemini-helium | gemini-3.5-flash-lite | gemini-4-hydrogen
+    // --- DUAL INDEPENDENT AI PROVIDER MANAGER (TEXT/CODE AI + TTS AI, GEMINI DEFAULTS) ---
+    getDefaultAIProviderStore() {
+      return {
+        version: 2,
+        activeTextProviderId: 'gemini',
+        activeTtsProviderId: 'gemini-tts',
         autoFallbackTts: true,
+        ttsRate: 1,
+        textProviders: [
+          {
+            id: 'gemini',
+            builtin: true,
+            name: 'Gemini (Default)',
+            type: 'gemini',
+            model: 'gemini-helium',
+            baseUrl: '',
+            endpointPath: '',
+            secretEnvName: 'GEMINI_API_KEY',
+            temperature: 0.6,
+            authHeader: 'Authorization',
+            authPrefix: 'Bearer ',
+            extraBody: '',
+          },
+          {
+            id: 'kenari',
+            builtin: false,
+            name: 'Kenari AI',
+            type: 'openai_compat',
+            model: 'kenari-coder',
+            baseUrl: 'https://api.kenari.ai/v1',
+            endpointPath: '/chat/completions',
+            secretEnvName: 'KENARI_API_KEY',
+            temperature: 0.6,
+            authHeader: 'Authorization',
+            authPrefix: 'Bearer ',
+            extraBody: '',
+          },
+        ],
+        ttsProviders: [
+          {
+            id: 'gemini-tts',
+            builtin: true,
+            name: 'Gemini TTS (Default)',
+            type: 'gemini_tts',
+            model: 'gemini-2.5-flash-preview-tts',
+            voice: 'Kore',
+            language: 'id-ID',
+            responseFormat: 'wav',
+            baseUrl: '',
+            endpointPath: '',
+            secretEnvName: 'GEMINI_API_KEY',
+            authHeader: 'Authorization',
+            authPrefix: 'Bearer ',
+            extraBody: '',
+          },
+          {
+            id: 'browser-tts',
+            builtin: true,
+            name: 'Browser TTS (Web Speech)',
+            type: 'browser_tts',
+            model: 'web-speech',
+            voice: 'default',
+            language: 'id-ID',
+            responseFormat: 'speech',
+            baseUrl: '',
+            endpointPath: '',
+            secretEnvName: '',
+            authHeader: '',
+            authPrefix: '',
+            extraBody: '',
+          },
+          {
+            id: 'kenari-tts',
+            builtin: false,
+            name: 'Kenari TTS',
+            type: 'openai_tts',
+            model: 'kenari-tts',
+            voice: 'alloy',
+            language: 'id-ID',
+            responseFormat: 'mp3',
+            baseUrl: 'https://api.kenari.ai/v1',
+            endpointPath: '/audio/speech',
+            secretEnvName: 'KENARI_API_KEY',
+            authHeader: 'Authorization',
+            authPrefix: 'Bearer ',
+            extraBody: '',
+          },
+        ],
       };
+    },
+
+    getAIProviderStore() {
+      const defaults = this.getDefaultAIProviderStore();
       try {
-        const raw = localStorage.getItem('qulas_ai_settings_v1');
-        if (!raw) return defaults;
-        const parsed = JSON.parse(raw);
-        return { ...defaults, ...parsed };
-      } catch (e) {
-        return defaults;
+        const raw = localStorage.getItem('qulas_ai_providers_v2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const textList = Array.isArray(parsed.textProviders) && parsed.textProviders.length > 0
+            ? parsed.textProviders
+            : defaults.textProviders;
+          const ttsList = Array.isArray(parsed.ttsProviders) && parsed.ttsProviders.length > 0
+            ? parsed.ttsProviders
+            : defaults.ttsProviders;
+          // Ensure built-in defaults always exist
+          if (!textList.some((p) => p.id === 'gemini')) textList.unshift(defaults.textProviders[0]);
+          if (!ttsList.some((p) => p.id === 'gemini-tts')) ttsList.unshift(defaults.ttsProviders[0]);
+          if (!ttsList.some((p) => p.id === 'browser-tts')) ttsList.splice(1, 0, defaults.ttsProviders[1]);
+
+          const activeTextId = textList.some((p) => p.id === parsed.activeTextProviderId) ? parsed.activeTextProviderId : 'gemini';
+          const activeTtsId = ttsList.some((p) => p.id === parsed.activeTtsProviderId) ? parsed.activeTtsProviderId : 'gemini-tts';
+          return {
+            version: 2,
+            activeTextProviderId: activeTextId,
+            activeTtsProviderId: activeTtsId,
+            autoFallbackTts: parsed.autoFallbackTts !== undefined ? Boolean(parsed.autoFallbackTts) : true,
+            ttsRate: Number(parsed.ttsRate) > 0 ? Math.max(0.6, Math.min(2, Number(parsed.ttsRate))) : 1,
+            textProviders: textList,
+            ttsProviders: ttsList,
+          };
+        }
+
+        // Smooth migration from legacy qulas_ai_settings_v1
+        const legacyRaw = localStorage.getItem('qulas_ai_settings_v1');
+        if (legacyRaw) {
+          const leg = JSON.parse(legacyRaw);
+          if (leg.aiModel) defaults.textProviders[0].model = leg.aiModel;
+          if (leg.ttsVoice) defaults.ttsProviders[0].voice = leg.ttsVoice;
+          if (leg.ttsLang) {
+            defaults.ttsProviders[0].language = leg.ttsLang;
+            defaults.ttsProviders[1].language = leg.ttsLang;
+          }
+          if (leg.ttsProvider === 'browser') defaults.activeTtsProviderId = 'browser-tts';
+          if (leg.autoFallbackTts !== undefined) defaults.autoFallbackTts = Boolean(leg.autoFallbackTts);
+        }
+      } catch (e) {}
+      return defaults;
+    },
+
+    saveAIProviderStore(store) {
+      try {
+        localStorage.setItem('qulas_ai_providers_v2', JSON.stringify(store));
+      } catch (e) {}
+      this.syncAIProviderBadges();
+      return store;
+    },
+
+    getActiveTextProvider() {
+      const store = this.getAIProviderStore();
+      return store.textProviders.find((p) => p.id === store.activeTextProviderId) || store.textProviders[0];
+    },
+
+    getActiveTtsProvider() {
+      const store = this.getAIProviderStore();
+      return store.ttsProviders.find((p) => p.id === store.activeTtsProviderId) || store.ttsProviders[0];
+    },
+
+    syncAIProviderBadges() {
+      const textProv = this.getActiveTextProvider();
+      const ttsProv = this.getActiveTtsProvider();
+      const topBtn = document.getElementById('qs-btn-ai-settings');
+      if (topBtn) {
+        topBtn.title = `AI Provider Manager — Text/Code: ${textProv.name} (${textProv.model || '-'}) | TTS: ${ttsProv.name}`;
+      }
+      const aiProvBtn = document.getElementById('qs-ai-active-prov-btn');
+      if (aiProvBtn) {
+        aiProvBtn.textContent = `⚙ ${textProv.name} ▾`;
+      }
+      const aiSub = document.getElementById('qs-ai-studio-subtitle');
+      if (aiSub) {
+        aiSub.textContent = `Aktif: ${textProv.name}${textProv.model ? ' · ' + textProv.model : ''} — buat komponen atau flow otomatis`;
+      }
+      const tourTtsBtn = document.getElementById('qs-tour-active-tts-btn');
+      if (tourTtsBtn) {
+        tourTtsBtn.textContent = `⚙ TTS: ${ttsProv.name}`;
       }
     },
 
-    saveAISettings(next) {
-      const merged = { ...this.getAISettings(), ...(next || {}) };
-      try {
-        localStorage.setItem('qulas_ai_settings_v1', JSON.stringify(merged));
-      } catch (e) {}
-      return merged;
+    getAISettings() {
+      const store = this.getAIProviderStore();
+      const textProv = this.getActiveTextProvider();
+      const ttsProv = this.getActiveTtsProvider();
+      return {
+        ttsProvider: ttsProv.type === 'browser_tts' ? 'browser' : (ttsProv.type === 'gemini_tts' ? 'gemini' : ttsProv.id),
+        ttsVoice: ttsProv.voice || 'Kore',
+        ttsLang: ttsProv.language || 'id-ID',
+        ttsRate: store.ttsRate || 1,
+        aiModel: textProv.model || 'gemini-helium',
+        autoFallbackTts: store.autoFallbackTts,
+        textProvider: textProv,
+        ttsProviderObj: ttsProv,
+        activeTextProviderId: store.activeTextProviderId,
+        activeTtsProviderId: store.activeTtsProviderId,
+      };
     },
 
-    openAISettingsModal() {
+    saveAISettings(next) {
+      const store = this.getAIProviderStore();
+      if (next?.aiModel) {
+        const tp = store.textProviders.find((p) => p.id === store.activeTextProviderId);
+        if (tp) tp.model = next.aiModel;
+      }
+      if (next?.ttsProvider === 'browser') store.activeTtsProviderId = 'browser-tts';
+      if (next?.ttsProvider === 'gemini') store.activeTtsProviderId = 'gemini-tts';
+      const ttsP = store.ttsProviders.find((p) => p.id === store.activeTtsProviderId);
+      if (ttsP) {
+        if (next?.ttsVoice) ttsP.voice = next.ttsVoice;
+        if (next?.ttsLang) ttsP.language = next.ttsLang;
+      }
+      if (next?.autoFallbackTts !== undefined) store.autoFallbackTts = Boolean(next.autoFallbackTts);
+      if (next?.ttsRate !== undefined) store.ttsRate = Number(next.ttsRate) || 1;
+      this.saveAIProviderStore(store);
+      return this.getAISettings();
+    },
+
+    parseExtraBodySafe(raw) {
+      if (!raw) return undefined;
+      if (typeof raw === 'object') return raw;
+      const trimmed = String(raw).trim();
+      if (!trimmed) return undefined;
+      return JSON.parse(trimmed);
+    },
+
+    async fetchSecretStatuses(extraKeys = []) {
+      try {
+        const clean = extraKeys
+          .map((k) => String(k || '').trim().toUpperCase())
+          .filter((k) => /^[A-Z][A-Z0-9_]{1,40}_(API_KEY|KEY|TOKEN)$/.test(k));
+        const q = clean.length ? `?keys=${encodeURIComponent(clean.join(','))}` : '';
+        const res = await fetch(`/api/ai/secrets-status${q}`);
+        if (!res.ok) return {};
+        const data = await res.json();
+        return data?.secrets || data || {};
+      } catch (e) {
+        return {};
+      }
+    },
+
+    openAISettingsModal(initialTab = 'text') {
       document.getElementById('qs-ai-settings-modal')?.remove();
-      const s = this.getAISettings();
+      const store = JSON.parse(JSON.stringify(this.getAIProviderStore()));
+      let activeTab = initialTab === 'tts' ? 'tts' : 'text';
+      let editingTextId = store.activeTextProviderId;
+      let editingTtsId = store.activeTtsProviderId;
+      let secretStatusMap = {};
+      let testMessage = '';
+      let testKind = 'info'; // info | ok | err
+
       const overlay = document.createElement('div');
       overlay.id = 'qs-ai-settings-modal';
-      overlay.className = 'fixed inset-0 z-[20300] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4';
-      overlay.innerHTML = `
-        <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
-          <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div>
-              <h3 class="text-sm font-bold">Pengaturan AI &amp; Suara Tour (TTS)</h3>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">Default menggunakan Gemini melalui server aplikasi</p>
-            </div>
-            <button type="button" id="qs-ais-close" class="text-slate-400 hover:text-slate-700 dark:hover:text-white px-2 py-1 text-base">✕</button>
-          </div>
-          <div class="p-5 space-y-4 text-xs">
-            <div>
-              <label class="block font-semibold mb-1.5">Provider Suara Tour (TTS)</label>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" data-tts="gemini" class="qs-ais-tts-opt py-2.5 px-3 rounded-xl border text-left transition ${s.ttsProvider === 'gemini' ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}">
-                  <div class="text-xs font-bold">Gemini TTS</div>
-                  <div class="text-[10px] opacity-80">Suara natural (Default)</div>
-                </button>
-                <button type="button" data-tts="browser" class="qs-ais-tts-opt py-2.5 px-3 rounded-xl border text-left transition ${s.ttsProvider === 'browser' ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}">
-                  <div class="text-xs font-bold">Browser TTS</div>
-                  <div class="text-[10px] opacity-80">Web Speech (Instan)</div>
-                </button>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block font-semibold mb-1">Karakter Suara Gemini</label>
-                <select id="qs-ais-voice" class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs">
-                  <option value="Kore" ${s.ttsVoice === 'Kore' ? 'selected' : ''}>Kore (Jernih &amp; Ramah)</option>
-                  <option value="Puck" ${s.ttsVoice === 'Puck' ? 'selected' : ''}>Puck (Ceria &amp; Ringan)</option>
-                  <option value="Charon" ${s.ttsVoice === 'Charon' ? 'selected' : ''}>Charon (Tenang &amp; Dalam)</option>
-                  <option value="Fenrir" ${s.ttsVoice === 'Fenrir' ? 'selected' : ''}>Fenrir (Tegas &amp; Fokus)</option>
-                  <option value="Zephyr" ${s.ttsVoice === 'Zephyr' ? 'selected' : ''}>Zephyr (Lembut &amp; Halus)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block font-semibold mb-1">Bahasa Narasi Default</label>
-                <select id="qs-ais-lang" class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs">
-                  <option value="id-ID" ${s.ttsLang === 'id-ID' ? 'selected' : ''}>Bahasa Indonesia</option>
-                  <option value="en-US" ${s.ttsLang === 'en-US' ? 'selected' : ''}>English (US)</option>
-                </select>
-              </div>
-            </div>
-
-            <label class="flex items-center gap-2 cursor-pointer select-none">
-              <input id="qs-ais-fallback" type="checkbox" ${s.autoFallbackTts ? 'checked' : ''} class="rounded border-slate-300 text-sky-600" />
-              <span class="text-slate-600 dark:text-slate-300">Otomatis beralih ke Browser TTS jika suara Gemini sedang sibuk / offline</span>
-            </label>
-
-            <div class="pt-3 border-t border-slate-200 dark:border-slate-800">
-              <label class="block font-semibold mb-1">Model AI (Create Component &amp; AI Flow)</label>
-              <select id="qs-ais-model" class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs">
-                <option value="gemini-helium" ${s.aiModel === 'gemini-helium' ? 'selected' : ''}>Gemini Helium (Cepat &amp; Seimbang — Default)</option>
-                <option value="gemini-3.5-flash-lite" ${s.aiModel === 'gemini-3.5-flash-lite' ? 'selected' : ''}>Gemini 3.5 Flash Lite (Ultra Cepat)</option>
-                <option value="gemini-4-hydrogen" ${s.aiModel === 'gemini-4-hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen (Penalaran Lebih Kuat)</option>
-              </select>
-            </div>
-
-            <div class="flex items-center justify-between gap-2 pt-2">
-              <button type="button" id="qs-ais-test" class="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold">▶ Tes Suara</button>
-              <div class="flex items-center gap-2">
-                <button type="button" id="qs-ais-cancel" class="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold">Batal</button>
-                <button type="button" id="qs-ais-save" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold">Simpan Pengaturan</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
+      overlay.className = 'qs-modal-backdrop qs-aip-backdrop';
       document.body.appendChild(overlay);
-
-      let chosenProvider = s.ttsProvider;
-      overlay.querySelectorAll('.qs-ais-tts-opt').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          chosenProvider = btn.getAttribute('data-tts');
-          overlay.querySelectorAll('.qs-ais-tts-opt').forEach((b) => {
-            const active = b.getAttribute('data-tts') === chosenProvider;
-            b.className = `qs-ais-tts-opt py-2.5 px-3 rounded-xl border text-left transition ${active ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}`;
-          });
-        });
-      });
-
-      const readDraft = () => ({
-        ttsProvider: chosenProvider,
-        ttsVoice: overlay.querySelector('#qs-ais-voice').value,
-        ttsLang: overlay.querySelector('#qs-ais-lang').value,
-        aiModel: overlay.querySelector('#qs-ais-model').value,
-        autoFallbackTts: overlay.querySelector('#qs-ais-fallback').checked,
-      });
 
       const close = () => {
         this.stopAllAudio();
         overlay.remove();
       };
-      overlay.querySelector('#qs-ais-close').onclick = close;
-      overlay.querySelector('#qs-ais-cancel').onclick = close;
-      overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
-      overlay.querySelector('#qs-ais-test').onclick = () => {
-        const draft = readDraft();
-        const sample = draft.ttsLang.startsWith('en')
-          ? 'Hello! This is your AQULAS Flow Studio interactive tour voice.'
-          : 'Halo! Ini adalah suara panduan interaktif AQULAS Flow Studio Anda.';
-        this.speakText(sample, draft.ttsLang, 1, null, draft);
+      const makePreset = (kind, preset) => {
+        const ts = Date.now().toString(36);
+        if (kind === 'text') {
+          if (preset === 'kenari') return { id: `kenari-${ts}`, builtin: false, name: 'Kenari AI', type: 'openai_compat', model: 'kenari-coder', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/chat/completions', secretEnvName: 'KENARI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'openrouter') return { id: `openrouter-${ts}`, builtin: false, name: 'OpenRouter', type: 'openai_compat', model: 'openai/gpt-4o-mini', baseUrl: 'https://openrouter.ai/api/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENROUTER_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'ollama') return { id: `ollama-${ts}`, builtin: false, name: 'Ollama (Lokal Dev)', type: 'openai_compat', model: 'qwen2.5-coder:7b', baseUrl: 'http://127.0.0.1:11434/v1', endpointPath: '/chat/completions', secretEnvName: '', temperature: 0.5, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          return { id: `custom-txt-${ts}`, builtin: false, name: 'Custom AI Provider', type: 'openai_compat', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        }
+        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'kenari-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        return { id: `custom-tts-${ts}`, builtin: false, name: 'Custom TTS Provider', type: 'openai_tts', model: 'tts-1', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', baseUrl: 'https://api.openai.com/v1', endpointPath: '/audio/speech', secretEnvName: 'OPENAI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
       };
 
-      overlay.querySelector('#qs-ais-save').onclick = () => {
-        const saved = this.saveAISettings(readDraft());
-        this.toast(`Pengaturan disimpan (${saved.ttsProvider === 'gemini' ? 'Gemini TTS · ' + saved.ttsVoice : 'Browser TTS'} | ${saved.aiModel}).`, 'success');
-        if (this.tour.isPlaying) this.renderTourPlayerBar();
-        overlay.remove();
+      const esc = (v) => QulasExt.escapeHtml(v == null ? '' : String(v));
+
+      const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{1,40}_(API_KEY|KEY|TOKEN)$/;
+      const looksLikeRawKey = (raw) => {
+        const v = String(raw || '').trim();
+        if (!v) return false;
+        if (/^(sk-|pk-|AIza|gsk_|hf_|ghp_|xai-|kn-|Bearer\s)/i.test(v)) return true;
+        if (v.includes('-') && v.length >= 16) return true;
+        if (v.length >= 32 && !v.includes('_')) return true;
+        return false;
       };
+
+      const secretBadgeHtml = (envName) => {
+        const raw = String(envName || '').trim();
+        if (!raw) return `<span class="qs-aip-sec-pill qs-aip-sec-none">Tanpa Secret (Publik/Lokal)</span>`;
+        if (looksLikeRawKey(raw)) {
+          return `<span class="qs-aip-sec-pill qs-aip-sec-miss">Jangan tempel nilai API key di sini!</span>`;
+        }
+        const clean = raw.toUpperCase();
+        if (!ENV_NAME_RE.test(clean)) {
+          return `<span class="qs-aip-sec-pill qs-aip-sec-warn">Gunakan nama var (mis. KENARI_API_KEY)</span>`;
+        }
+        if (Object.prototype.hasOwnProperty.call(secretStatusMap, clean)) {
+          return secretStatusMap[clean]
+            ? `<span class="qs-aip-sec-pill qs-aip-sec-ok">● Tersedia di server</span>`
+            : `<span class="qs-aip-sec-pill qs-aip-sec-miss">● Belum di-set di server</span>`;
+        }
+        return `<span class="qs-aip-sec-pill qs-aip-sec-none">Mengecek server...</span>`;
+      };
+
+      const envHintHtml = (envName) => {
+        const raw = String(envName || '').trim();
+        if (looksLikeRawKey(raw)) {
+          return `<div class="qs-aip-test-msg qs-aip-test-err">Terdeteksi seperti nilai API key asli. <strong>Hapus dari kolom ini</strong> — isi nama variabel saja (mis. <code>KENARI_API_KEY</code>), lalu simpan nilai aslinya di <strong>.env</strong> server atau <strong>Cloudflare Dashboard → Pages → Settings → Variables &amp; Secrets</strong>.</div>`;
+        }
+        return '';
+      };
+
+      const datalistHtml = `
+        <datalist id="qs-aip-env-datalist">
+          <option value="KENARI_API_KEY"></option>
+          <option value="GEMINI_API_KEY"></option>
+          <option value="OPENROUTER_API_KEY"></option>
+          <option value="OPENAI_API_KEY"></option>
+          <option value="GROQ_API_KEY"></option>
+          <option value="DEEPSEEK_API_KEY"></option>
+          <option value="MISTRAL_API_KEY"></option>
+        </datalist>
+      `;
+
+      const readFormIntoProvider = () => {
+        const form = overlay.querySelector('#qs-aip-form');
+        if (!form) return null;
+        if (activeTab === 'text') {
+          const item = store.textProviders.find((p) => p.id === editingTextId);
+          if (!item) return null;
+          item.name = form.querySelector('[name="name"]')?.value.trim() || item.name;
+          item.model = form.querySelector('[name="model"]')?.value.trim() || item.model;
+          if (!item.builtin) {
+            item.baseUrl = form.querySelector('[name="baseUrl"]')?.value.trim() || '';
+            item.endpointPath = form.querySelector('[name="endpointPath"]')?.value.trim() || '/chat/completions';
+            item.secretEnvName = (form.querySelector('[name="secretEnvName"]')?.value || '').trim().toUpperCase();
+            item.authHeader = form.querySelector('[name="authHeader"]')?.value.trim() || 'Authorization';
+            item.authPrefix = form.querySelector('[name="authPrefix"]')?.value ?? 'Bearer ';
+            const tempVal = Number(form.querySelector('[name="temperature"]')?.value);
+            item.temperature = Number.isFinite(tempVal) ? Math.max(0, Math.min(2, tempVal)) : 0.6;
+            item.extraBody = form.querySelector('[name="extraBody"]')?.value || '';
+          }
+          return item;
+        }
+        const item = store.ttsProviders.find((p) => p.id === editingTtsId);
+        if (!item) return null;
+        item.name = form.querySelector('[name="name"]')?.value.trim() || item.name;
+        item.language = form.querySelector('[name="language"]')?.value || 'id-ID';
+        if (item.type !== 'browser_tts') {
+          item.voice = form.querySelector('[name="voice"]')?.value.trim() || item.voice;
+        }
+        if (item.type === 'openai_tts') {
+          item.model = form.querySelector('[name="model"]')?.value.trim() || '';
+          item.responseFormat = form.querySelector('[name="responseFormat"]')?.value || 'mp3';
+          item.baseUrl = form.querySelector('[name="baseUrl"]')?.value.trim() || '';
+          item.endpointPath = form.querySelector('[name="endpointPath"]')?.value.trim() || '/audio/speech';
+          item.secretEnvName = (form.querySelector('[name="secretEnvName"]')?.value || '').trim().toUpperCase();
+          item.authHeader = form.querySelector('[name="authHeader"]')?.value.trim() || 'Authorization';
+          item.authPrefix = form.querySelector('[name="authPrefix"]')?.value ?? 'Bearer ';
+          item.extraBody = form.querySelector('[name="extraBody"]')?.value || '';
+        }
+        const rateEl = form.querySelector('[name="ttsRate"]');
+        if (rateEl) store.ttsRate = Math.max(0.6, Math.min(2, Number(rateEl.value) || 1));
+        const fbEl = form.querySelector('[name="autoFallbackTts"]');
+        if (fbEl) store.autoFallbackTts = Boolean(fbEl.checked);
+        return item;
+      };
+
+      const render = () => {
+        const list = activeTab === 'text' ? store.textProviders : store.ttsProviders;
+        const activeId = activeTab === 'text' ? store.activeTextProviderId : store.activeTtsProviderId;
+        const editingId = activeTab === 'text' ? editingTextId : editingTtsId;
+        const current = list.find((p) => p.id === editingId) || list[0];
+        if (!current) return;
+        const isCurrentActive = current.id === activeId;
+        const activeTextObj = store.textProviders.find((p) => p.id === store.activeTextProviderId) || store.textProviders[0];
+        const activeTtsObj = store.ttsProviders.find((p) => p.id === store.activeTtsProviderId) || store.ttsProviders[0];
+
+        const listHtml = list.map((p) => {
+          const isAct = p.id === activeId;
+          const isSel = p.id === current.id;
+          const sub = activeTab === 'text'
+            ? (p.model || p.type)
+            : (p.type === 'browser_tts' ? 'Web Speech Browser' : `${p.voice || '-'} · ${p.language || 'id-ID'}`);
+          return `
+            <button type="button" class="qs-aip-item ${isSel ? 'selected' : ''}" data-id="${esc(p.id)}">
+              <div class="qs-aip-item-main">
+                <div class="qs-aip-item-name">${esc(p.name)}</div>
+                <div class="qs-aip-item-sub">${esc(sub)}</div>
+              </div>
+              ${isAct ? '<span class="qs-aip-active-tag">Aktif</span>' : ''}
+            </button>
+          `;
+        }).join('');
+
+        let formBodyHtml = '';
+        if (activeTab === 'text') {
+          if (current.type === 'gemini') {
+            formBodyHtml = `
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Tampilan</span>
+                  <input type="text" name="name" value="${esc(current.name)}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Model Gemini</span>
+                  <select name="model">
+                    <option value="gemini-helium" ${current.model === 'gemini-helium' ? 'selected' : ''}>gemini-helium (Cepat &amp; Seimbang — Default)</option>
+                    <option value="gemini-3.5-flash-lite" ${current.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Ultra Cepat)</option>
+                    <option value="gemini-4-hydrogen" ${current.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Penalaran Tinggi)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="qs-aip-secret-box">
+                <div>
+                  <div class="qs-aip-secret-title">Server Secret Environment</div>
+                  <code>GEMINI_API_KEY</code>
+                </div>
+                ${secretBadgeHtml('GEMINI_API_KEY')}
+              </div>
+              <p class="qs-aip-note">Provider bawaan AQULAS untuk Generate Component, AI Flow, dan Naskah Tour. Nilai API key disimpan aman di server / Cloudflare Pages Secrets (bukan di browser).</p>
+            `;
+          } else {
+            formBodyHtml = `
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Provider</span>
+                  <input type="text" name="name" value="${esc(current.name)}" placeholder="Contoh: Kenari AI" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Model ID</span>
+                  <input type="text" name="model" value="${esc(current.model)}" placeholder="kenari-coder / gpt-4o-mini" />
+                </label>
+              </div>
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Base URL (HTTPS)</span>
+                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.kenari.ai/v1" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Endpoint Path</span>
+                  <input type="text" name="endpointPath" value="${esc(current.endpointPath || '/chat/completions')}" placeholder="/chat/completions" />
+                </label>
+              </div>
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Variabel Secret Server (bukan isi key)</span>
+                  <input type="text" name="secretEnvName" list="qs-aip-env-datalist" value="${esc(current.secretEnvName)}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
+                </label>
+                <div class="qs-aip-field">
+                  <span>Status Secret Server</span>
+                  <div class="qs-aip-status-slot" id="qs-aip-secret-slot">${secretBadgeHtml(current.secretEnvName)}</div>
+                </div>
+              </div>
+              <div id="qs-aip-secret-hint">${envHintHtml(current.secretEnvName)}</div>
+              ${datalistHtml}
+              <div class="qs-aip-grid-3">
+                <label class="qs-aip-field">
+                  <span>Temperature</span>
+                  <input type="number" step="0.1" min="0" max="2" name="temperature" value="${esc(current.temperature ?? 0.6)}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Auth Header</span>
+                  <input type="text" name="authHeader" value="${esc(current.authHeader || 'Authorization')}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Auth Prefix</span>
+                  <input type="text" name="authPrefix" value="${esc(current.authPrefix ?? 'Bearer ')}" />
+                </label>
+              </div>
+              <label class="qs-aip-field">
+                <span>Extra JSON Body (opsional)</span>
+                <textarea name="extraBody" rows="2" placeholder='{"max_tokens": 2048}'>${esc(typeof current.extraBody === 'string' ? current.extraBody : (current.extraBody ? JSON.stringify(current.extraBody) : ''))}</textarea>
+              </label>
+              <p class="qs-aip-note">Mendukung API kompatibel OpenAI (seperti <strong>Kenari AI</strong>, OpenRouter, Groq, Ollama lokal di dev). Masukkan nilai <code>${esc(current.secretEnvName || 'KENARI_API_KEY')}</code> di Server <code>.env</code> atau <strong>Cloudflare Dashboard → Pages → Settings → Variables &amp; Secrets</strong>.</p>
+            `;
+          }
+        } else {
+          if (current.type === 'gemini_tts') {
+            formBodyHtml = `
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Tampilan</span>
+                  <input type="text" name="name" value="${esc(current.name)}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Karakter Suara Gemini</span>
+                  <select name="voice">
+                    <option value="Kore" ${current.voice === 'Kore' ? 'selected' : ''}>Kore (Jernih &amp; Ramah)</option>
+                    <option value="Puck" ${current.voice === 'Puck' ? 'selected' : ''}>Puck (Ceria &amp; Ringan)</option>
+                    <option value="Charon" ${current.voice === 'Charon' ? 'selected' : ''}>Charon (Tenang &amp; Dalam)</option>
+                    <option value="Fenrir" ${current.voice === 'Fenrir' ? 'selected' : ''}>Fenrir (Tegas &amp; Fokus)</option>
+                    <option value="Zephyr" ${current.voice === 'Zephyr' ? 'selected' : ''}>Zephyr (Lembut &amp; Halus)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Bahasa Narasi Default</span>
+                  <select name="language">
+                    <option value="id-ID" ${current.language === 'id-ID' ? 'selected' : ''}>Bahasa Indonesia (id-ID)</option>
+                    <option value="en-US" ${current.language === 'en-US' ? 'selected' : ''}>English (en-US)</option>
+                  </select>
+                </label>
+                <label class="qs-aip-field">
+                  <span>Kecepatan Suara (${Number(store.ttsRate || 1).toFixed(1)}x)</span>
+                  <input type="range" name="ttsRate" min="0.7" max="1.6" step="0.1" value="${esc(store.ttsRate || 1)}" />
+                </label>
+              </div>
+              <div class="qs-aip-secret-box">
+                <div>
+                  <div class="qs-aip-secret-title">Server Secret Environment</div>
+                  <code>GEMINI_API_KEY</code>
+                </div>
+                ${secretBadgeHtml('GEMINI_API_KEY')}
+              </div>
+            `;
+          } else if (current.type === 'browser_tts') {
+            formBodyHtml = `
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Tampilan</span>
+                  <input type="text" name="name" value="${esc(current.name)}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Bahasa Narasi Default</span>
+                  <select name="language">
+                    <option value="id-ID" ${current.language === 'id-ID' ? 'selected' : ''}>Bahasa Indonesia (id-ID)</option>
+                    <option value="en-US" ${current.language === 'en-US' ? 'selected' : ''}>English (en-US)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="qs-aip-field">
+                <span>Kecepatan Suara (${Number(store.ttsRate || 1).toFixed(1)}x)</span>
+                <input type="range" name="ttsRate" min="0.7" max="1.6" step="0.1" value="${esc(store.ttsRate || 1)}" />
+              </label>
+              <p class="qs-aip-note">Menggunakan Web Speech API bawaan browser — instan, gratis, tanpa server secret.</p>
+            `;
+          } else {
+            formBodyHtml = `
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Provider TTS</span>
+                  <input type="text" name="name" value="${esc(current.name)}" placeholder="Kenari TTS" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Model TTS</span>
+                  <input type="text" name="model" value="${esc(current.model)}" placeholder="kenari-tts / tts-1" />
+                </label>
+              </div>
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Base URL (HTTPS)</span>
+                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.kenari.ai/v1" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Endpoint Path</span>
+                  <input type="text" name="endpointPath" value="${esc(current.endpointPath || '/audio/speech')}" placeholder="/audio/speech" />
+                </label>
+              </div>
+              <div class="qs-aip-grid-3">
+                <label class="qs-aip-field">
+                  <span>Voice ID</span>
+                  <input type="text" name="voice" value="${esc(current.voice)}" placeholder="alloy" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Format Audio</span>
+                  <select name="responseFormat">
+                    <option value="mp3" ${current.responseFormat === 'mp3' ? 'selected' : ''}>mp3</option>
+                    <option value="wav" ${current.responseFormat === 'wav' ? 'selected' : ''}>wav</option>
+                    <option value="opus" ${current.responseFormat === 'opus' ? 'selected' : ''}>opus</option>
+                  </select>
+                </label>
+                <label class="qs-aip-field">
+                  <span>Bahasa</span>
+                  <select name="language">
+                    <option value="id-ID" ${current.language === 'id-ID' ? 'selected' : ''}>id-ID</option>
+                    <option value="en-US" ${current.language === 'en-US' ? 'selected' : ''}>en-US</option>
+                  </select>
+                </label>
+              </div>
+              <div class="qs-aip-grid-2">
+                <label class="qs-aip-field">
+                  <span>Nama Variabel Secret Server (bukan isi key)</span>
+                  <input type="text" name="secretEnvName" list="qs-aip-env-datalist" value="${esc(current.secretEnvName)}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
+                </label>
+                <div class="qs-aip-field">
+                  <span>Status Secret Server</span>
+                  <div class="qs-aip-status-slot" id="qs-aip-secret-slot">${secretBadgeHtml(current.secretEnvName)}</div>
+                </div>
+              </div>
+              <div id="qs-aip-secret-hint">${envHintHtml(current.secretEnvName)}</div>
+              ${datalistHtml}
+              <div class="qs-aip-grid-3">
+                <label class="qs-aip-field">
+                  <span>Kecepatan (${Number(store.ttsRate || 1).toFixed(1)}x)</span>
+                  <input type="range" name="ttsRate" min="0.7" max="1.6" step="0.1" value="${esc(store.ttsRate || 1)}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Auth Header</span>
+                  <input type="text" name="authHeader" value="${esc(current.authHeader || 'Authorization')}" />
+                </label>
+                <label class="qs-aip-field">
+                  <span>Auth Prefix</span>
+                  <input type="text" name="authPrefix" value="${esc(current.authPrefix ?? 'Bearer ')}" />
+                </label>
+              </div>
+              <label class="qs-aip-field">
+                <span>Extra JSON Body (opsional)</span>
+                <textarea name="extraBody" rows="2" placeholder='{}'>${esc(typeof current.extraBody === 'string' ? current.extraBody : (current.extraBody ? JSON.stringify(current.extraBody) : ''))}</textarea>
+              </label>
+              <p class="qs-aip-note">Mendukung endpoint TTS kompatibel OpenAI (<code>/audio/speech</code>) seperti <strong>Kenari TTS</strong>. Set secret <code>${esc(current.secretEnvName || 'KENARI_API_KEY')}</code> di Server / Cloudflare Pages Secrets.</p>
+            `;
+          }
+          formBodyHtml += `
+            <label class="qs-aip-check">
+              <input type="checkbox" name="autoFallbackTts" ${store.autoFallbackTts ? 'checked' : ''} />
+              <span>Otomatis fallback ke Browser TTS jika provider TTS sedang sibuk / error / secret belum di-set</span>
+            </label>
+          `;
+        }
+
+        const addBarHtml = activeTab === 'text'
+          ? `
+            <div class="qs-aip-add-row">
+              <button type="button" class="qs-btn-xs" data-add="kenari">+ Kenari</button>
+              <button type="button" class="qs-btn-xs" data-add="openrouter">+ OpenRouter</button>
+              <button type="button" class="qs-btn-xs" data-add="custom">+ Custom</button>
+            </div>
+          `
+          : `
+            <div class="qs-aip-add-row">
+              <button type="button" class="qs-btn-xs" data-add="kenari-tts">+ Kenari TTS</button>
+              <button type="button" class="qs-btn-xs" data-add="custom-tts">+ Custom TTS</button>
+            </div>
+          `;
+
+        const testResultHtml = testMessage
+          ? `<div class="qs-aip-test-msg qs-aip-test-${testKind}">${esc(testMessage)}</div>`
+          : '';
+
+        overlay.innerHTML = `
+          <div class="qs-aip-dialog">
+            <div class="qs-aip-head">
+              <div>
+                <h3>AI Provider Manager</h3>
+                <p>Text &amp; Code AI dan TTS AI diatur terpisah — default keduanya memakai Gemini</p>
+              </div>
+              <button type="button" class="qs-icon-close" id="qs-aip-close" aria-label="Tutup">✕</button>
+            </div>
+
+            <div class="qs-aip-tabs">
+              <button type="button" class="qs-aip-tab ${activeTab === 'text' ? 'active' : ''}" data-tab="text">
+                <strong>Text &amp; Code AI</strong>
+                <span>Aktif: ${esc(activeTextObj.name)}</span>
+              </button>
+              <button type="button" class="qs-aip-tab ${activeTab === 'tts' ? 'active' : ''}" data-tab="tts">
+                <strong>TTS AI (Suara Tour)</strong>
+                <span>Aktif: ${esc(activeTtsObj.name)}</span>
+              </button>
+            </div>
+
+            <div class="qs-aip-body">
+              <aside class="qs-aip-side">
+                <div class="qs-aip-side-label">${activeTab === 'text' ? 'Daftar Provider Text / Code' : 'Daftar Provider TTS'}</div>
+                <div class="qs-aip-list">${listHtml}</div>
+                ${addBarHtml}
+                <button type="button" class="qs-btn-xs qs-aip-default-btn" id="qs-aip-set-gemini">Reset Default ke Gemini</button>
+              </aside>
+
+              <section class="qs-aip-main">
+                <form id="qs-aip-form" class="qs-aip-form" onsubmit="return false;">
+                  <div class="qs-aip-form-head">
+                    <div>
+                      <div class="qs-aip-form-title">${esc(current.name)}</div>
+                      <div class="qs-aip-form-type">${activeTab === 'text' ? (current.type === 'gemini' ? 'Built-in Server Gemini' : 'OpenAI-Compatible HTTP Proxy') : (current.type === 'gemini_tts' ? 'Built-in Gemini TTS' : (current.type === 'browser_tts' ? 'Web Speech API (Lokal)' : 'OpenAI-Compatible Audio TTS'))}</div>
+                    </div>
+                    <div class="qs-aip-form-actions-top">
+                      ${isCurrentActive
+                        ? '<span class="qs-aip-active-tag">Sedang Aktif</span>'
+                        : `<button type="button" class="qs-btn-xs qs-btn-xs-primary" id="qs-aip-activate">Aktifkan</button>`}
+                      ${!current.builtin ? `<button type="button" class="qs-btn-xs qs-btn-xs-danger" id="qs-aip-delete">Hapus</button>` : ''}
+                    </div>
+                  </div>
+
+                  ${formBodyHtml}
+                  ${testResultHtml}
+                </form>
+              </section>
+            </div>
+
+            <div class="qs-aip-foot">
+              <div class="qs-aip-foot-left">
+                <button type="button" class="qs-btn-xs" id="qs-aip-test">${activeTab === 'text' ? '🧪 Tes Koneksi' : '▶ Tes Suara'}</button>
+              </div>
+              <div class="qs-aip-foot-right">
+                <button type="button" class="qs-btn-xs" id="qs-aip-cancel">Tutup</button>
+                <button type="button" class="qs-btn-xs qs-btn-xs-primary" id="qs-aip-save">Simpan Pengaturan</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        overlay.querySelector('#qs-aip-close').onclick = close;
+        overlay.querySelector('#qs-aip-cancel').onclick = close;
+        overlay.onclick = (e) => { if (e.target === overlay) close(); };
+
+        const secretInp = overlay.querySelector('[name="secretEnvName"]');
+        if (secretInp) {
+          let secTimer = null;
+          secretInp.addEventListener('input', () => {
+            const val = secretInp.value || '';
+            const slot = overlay.querySelector('#qs-aip-secret-slot');
+            const hint = overlay.querySelector('#qs-aip-secret-hint');
+            if (slot) slot.innerHTML = secretBadgeHtml(val);
+            if (hint) hint.innerHTML = envHintHtml(val);
+            const clean = val.trim().toUpperCase();
+            if (secTimer) clearTimeout(secTimer);
+            if (ENV_NAME_RE.test(clean) && !looksLikeRawKey(val)) {
+              secTimer = setTimeout(async () => {
+                const updated = await this.fetchSecretStatuses([clean]);
+                secretStatusMap = { ...secretStatusMap, ...updated };
+                if (slot && document.body.contains(slot)) {
+                  slot.innerHTML = secretBadgeHtml(secretInp.value);
+                }
+              }, 350);
+            }
+          });
+        }
+
+        overlay.querySelectorAll('.qs-aip-tab').forEach((btn) => {
+          btn.onclick = () => {
+            readFormIntoProvider();
+            activeTab = btn.getAttribute('data-tab');
+            testMessage = '';
+            render();
+          };
+        });
+
+        overlay.querySelectorAll('.qs-aip-item').forEach((btn) => {
+          btn.onclick = () => {
+            readFormIntoProvider();
+            const id = btn.getAttribute('data-id');
+            if (activeTab === 'text') editingTextId = id;
+            else editingTtsId = id;
+            testMessage = '';
+            render();
+          };
+        });
+
+        overlay.querySelectorAll('[data-add]').forEach((btn) => {
+          btn.onclick = () => {
+            readFormIntoProvider();
+            const preset = btn.getAttribute('data-add');
+            const created = makePreset(activeTab, preset);
+            if (activeTab === 'text') {
+              store.textProviders.push(created);
+              editingTextId = created.id;
+            } else {
+              store.ttsProviders.push(created);
+              editingTtsId = created.id;
+            }
+            testMessage = `Preset "${created.name}" ditambahkan. Klik Aktifkan & Simpan bila sudah sesuai.`;
+            testKind = 'info';
+            render();
+            if (created.secretEnvName) refreshSecrets();
+          };
+        });
+
+        const setGeminiBtn = overlay.querySelector('#qs-aip-set-gemini');
+        if (setGeminiBtn) {
+          setGeminiBtn.onclick = () => {
+            if (activeTab === 'text') {
+              store.activeTextProviderId = 'gemini';
+              editingTextId = 'gemini';
+            } else {
+              store.activeTtsProviderId = 'gemini-tts';
+              editingTtsId = 'gemini-tts';
+            }
+            testMessage = activeTab === 'text' ? 'Default Text & Code AI dikembalikan ke Gemini.' : 'Default TTS AI dikembalikan ke Gemini TTS.';
+            testKind = 'ok';
+            render();
+          };
+        }
+
+        const actBtn = overlay.querySelector('#qs-aip-activate');
+        if (actBtn) {
+          actBtn.onclick = () => {
+            readFormIntoProvider();
+            if (activeTab === 'text') store.activeTextProviderId = current.id;
+            else store.activeTtsProviderId = current.id;
+            testMessage = `"${current.name}" dipilih sebagai provider aktif. Jangan lupa klik Simpan Pengaturan.`;
+            testKind = 'ok';
+            render();
+          };
+        }
+
+        const delBtn = overlay.querySelector('#qs-aip-delete');
+        if (delBtn) {
+          delBtn.onclick = () => {
+            if (activeTab === 'text') {
+              store.textProviders = store.textProviders.filter((p) => p.id !== current.id);
+              if (store.activeTextProviderId === current.id) store.activeTextProviderId = 'gemini';
+              editingTextId = store.activeTextProviderId;
+            } else {
+              store.ttsProviders = store.ttsProviders.filter((p) => p.id !== current.id);
+              if (store.activeTtsProviderId === current.id) store.activeTtsProviderId = 'gemini-tts';
+              editingTtsId = store.activeTtsProviderId;
+            }
+            testMessage = 'Provider dihapus.';
+            testKind = 'info';
+            render();
+          };
+        }
+
+        overlay.querySelector('#qs-aip-test').onclick = async () => {
+          const item = readFormIntoProvider();
+          if (!item) return;
+          if (activeTab === 'text') {
+            testMessage = `Menguji koneksi ke ${item.name}...`;
+            testKind = 'info';
+            render();
+            try {
+              if (item.type === 'gemini') {
+                const res = await fetch('/api/ai/secrets-status');
+                const data = await res.json();
+                const hasKey = Boolean(data?.secrets?.GEMINI_API_KEY || data?.GEMINI_API_KEY);
+                testMessage = hasKey
+                  ? '✓ GEMINI_API_KEY tersedia di server. Siap digunakan.'
+                  : 'GEMINI_API_KEY belum di-set di server / Cloudflare Pages Secrets.';
+                testKind = hasKey ? 'ok' : 'err';
+              } else {
+                const extraBody = this.parseExtraBodySafe(item.extraBody);
+                const res = await fetch('/api/ai/custom-text', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    mode: 'test',
+                    provider: { ...item, extraBody },
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data?.error || 'Koneksi gagal');
+                testMessage = `✓ Terhubung ke ${item.name} (${data.model || item.model}).`;
+                testKind = 'ok';
+              }
+            } catch (err) {
+              testMessage = `✕ ${err?.message || 'Tes koneksi gagal.'}`;
+              testKind = 'err';
+            }
+            render();
+          } else {
+            const sample = (item.language || 'id-ID').startsWith('en')
+              ? `Hello! This is a voice test from ${item.name} in AQULAS Flow Studio.`
+              : `Halo! Ini adalah uji suara dari ${item.name} di AQULAS Flow Studio.`;
+            testMessage = `Memutar uji suara via ${item.name}...`;
+            testKind = 'info';
+            render();
+            await this.speakText(sample, item.language || 'id-ID', store.ttsRate || 1, () => {
+              testMessage = `Selesai memutar uji suara via ${item.name}.`;
+              testKind = 'ok';
+              render();
+            }, {
+              ttsProviderObj: item,
+              ttsVoice: item.voice || 'Kore',
+              ttsLang: item.language || 'id-ID',
+              ttsRate: store.ttsRate || 1,
+              autoFallbackTts: false,
+            });
+          }
+        };
+
+        overlay.querySelector('#qs-aip-save').onclick = () => {
+          const item = readFormIntoProvider();
+          if (item && item.secretEnvName && looksLikeRawKey(item.secretEnvName)) {
+            testMessage = 'Jangan simpan nilai API key di kolom Nama Variabel Secret. Isi nama seperti KENARI_API_KEY, lalu simpan nilainya di .env / Cloudflare Pages Secrets.';
+            testKind = 'err';
+            render();
+            return;
+          }
+          this.saveAIProviderStore(store);
+          const textP = this.getActiveTextProvider();
+          const ttsP = this.getActiveTtsProvider();
+          this.toast(`Disimpan — Text/Code: ${textP.name} | TTS: ${ttsP.name}`, 'success');
+          if (this.tour.isPlaying) this.renderTourPlayerBar();
+          close();
+        };
+      };
+
+      const refreshSecrets = async () => {
+        const keys = [
+          ...store.textProviders.map((p) => p.secretEnvName),
+          ...store.ttsProviders.map((p) => p.secretEnvName),
+          'GEMINI_API_KEY',
+          'KENARI_API_KEY',
+        ].filter(Boolean);
+        secretStatusMap = await this.fetchSecretStatuses(keys);
+        if (document.body.contains(overlay)) render();
+      };
+
+      render();
+      refreshSecrets();
     },
 
     // --- TTS ENGINE (GEMINI TTS DEFAULT + CACHE + BROWSER FALLBACK) ---
@@ -1814,19 +2607,23 @@
       this.stopAllAudio();
       const mySeq = this._ttsSeq || 0;
       const cfg = overrideSettings || this.getAISettings();
-      const effectiveLang = lang || cfg.ttsLang || 'id-ID';
+      const ttsProv = cfg.ttsProviderObj || this.getActiveTtsProvider();
+      const effectiveLang = lang || cfg.ttsLang || ttsProv.language || 'id-ID';
+      const effectiveVoice = cfg.ttsVoice || ttsProv.voice || 'Kore';
+      const effectiveRate = Math.max(0.6, Math.min(2, Number(rate || cfg.ttsRate || 1)));
+      const autoFallback = cfg.autoFallbackTts !== undefined ? Boolean(cfg.autoFallbackTts) : true;
 
-      if (cfg.ttsProvider === 'browser') {
-        this.speakBrowserTts(text, effectiveLang, rate, onEnd);
+      if (ttsProv.type === 'browser_tts' || cfg.ttsProvider === 'browser') {
+        this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
         return;
       }
 
       if (!this._ttsCache) this._ttsCache = new Map();
-      const cacheKey = `${cfg.ttsVoice}|${effectiveLang}|${text}`;
-      const playWavUrl = (url) => {
+      const cacheKey = `${ttsProv.id}|${effectiveVoice}|${effectiveLang}|${text}`;
+      const playAudioUrl = (url) => {
         if (mySeq !== this._ttsSeq || this.tour.muted) return;
         const audio = new Audio(url);
-        audio.playbackRate = Math.max(0.6, Math.min(2, Number(rate) || 1));
+        audio.playbackRate = effectiveRate;
         this._activeAudio = audio;
         audio.onended = () => {
           if (this._activeAudio === audio) this._activeAudio = null;
@@ -1834,15 +2631,15 @@
         };
         audio.onerror = () => {
           if (this._activeAudio === audio) this._activeAudio = null;
-          if (cfg.autoFallbackTts) {
-            this.speakBrowserTts(text, effectiveLang, rate, onEnd);
+          if (autoFallback) {
+            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
           } else if (onEnd) {
             onEnd();
           }
         };
         audio.play().catch(() => {
-          if (cfg.autoFallbackTts && mySeq === this._ttsSeq) {
-            this.speakBrowserTts(text, effectiveLang, rate, onEnd);
+          if (autoFallback && mySeq === this._ttsSeq) {
+            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
           } else if (onEnd) {
             onEnd();
           }
@@ -1850,27 +2647,38 @@
       };
 
       if (this._ttsCache.has(cacheKey)) {
-        playWavUrl(this._ttsCache.get(cacheKey));
+        playAudioUrl(this._ttsCache.get(cacheKey));
         return;
       }
 
       try {
         const controller = new AbortController();
         this._activeTtsAbort = controller;
-        const res = await fetch('/api/gemini/tts', {
+        const isGemini = ttsProv.type === 'gemini_tts' || ttsProv.id === 'gemini-tts';
+        let endpoint = '/api/gemini/tts';
+        let body = { text, voice: effectiveVoice, language: effectiveLang };
+        if (!isGemini) {
+          endpoint = '/api/ai/custom-tts';
+          let extraBody;
+          try { extraBody = this.parseExtraBodySafe(ttsProv.extraBody); } catch (e) {}
+          body = {
+            text,
+            voice: effectiveVoice,
+            language: effectiveLang,
+            speed: effectiveRate,
+            provider: { ...ttsProv, extraBody },
+          };
+        }
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text,
-            voice: cfg.ttsVoice,
-            language: effectiveLang,
-          }),
+          body: JSON.stringify(body),
           signal: controller.signal,
         });
         if (mySeq !== this._ttsSeq) return;
         const data = await res.json();
         if (!res.ok || !data?.audio) {
-          throw new Error(data?.error || 'Gemini TTS gagal');
+          throw new Error(data?.error || `${ttsProv.name} TTS gagal`);
         }
         const bin = atob(data.audio);
         const bytes = new Uint8Array(bin.length);
@@ -1884,17 +2692,17 @@
           this._ttsCache.delete(firstKey);
         }
         this._ttsCache.set(cacheKey, url);
-        playWavUrl(url);
+        playAudioUrl(url);
       } catch (err) {
         if (err?.name === 'AbortError' || mySeq !== this._ttsSeq) return;
-        if (cfg.autoFallbackTts) {
+        if (autoFallback) {
           if (!this._ttsFallbackNotified) {
             this._ttsFallbackNotified = true;
-            this.toast('Suara Gemini sedang sibuk, otomatis memakai Browser TTS.', 'info');
+            this.toast(`Suara ${ttsProv.name} sedang tidak tersedia, otomatis memakai Browser TTS.`, 'info');
           }
-          this.speakBrowserTts(text, effectiveLang, rate, onEnd);
+          this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
         } else {
-          this.toast(err?.message || 'Gagal memutar Gemini TTS.', 'error');
+          this.toast(err?.message || `Gagal memutar suara dari ${ttsProv.name}.`, 'error');
           if (onEnd) onEnd();
         }
       }
@@ -2104,8 +2912,10 @@
       const pct = total > 0 ? Math.round(((this.tour.playIndex + 1) / total) * 100) : 0;
       const isLast = this.tour.playIndex >= total - 1;
       const tagText = step.badge ? ` · ${step.badge}` : '';
-      const aiCfg = this.getAISettings();
-      const ttsLabel = aiCfg.ttsProvider === 'gemini' ? `Gemini · ${aiCfg.ttsVoice}` : 'Browser TTS';
+      const ttsProv = this.getActiveTtsProvider();
+      const ttsLabel = ttsProv.type === 'browser_tts'
+        ? 'Browser TTS'
+        : `${ttsProv.name}${ttsProv.voice ? ' · ' + ttsProv.voice : ''}`;
       bar.innerHTML = `
         <div class="w-full h-1 rounded-full bg-slate-800 overflow-hidden mb-2.5">
           <div class="h-full bg-sky-500 transition-all duration-300" style="width:${pct}%"></div>
@@ -2116,7 +2926,7 @@
             <div class="text-sm font-bold text-white truncate">${QulasExt.escapeHtml(step.title || '')}</div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
-            <button type="button" onclick="QulasExt.openAISettingsModal()" title="Pengaturan AI &amp; TTS (${QulasExt.escapeHtml(ttsLabel)})" class="text-slate-400 hover:text-sky-300 text-xs px-1.5 py-0.5 rounded bg-slate-800/80">⚙ ${QulasExt.escapeHtml(ttsLabel)}</button>
+            <button type="button" onclick="QulasExt.openAISettingsModal('tts')" title="Kelola TTS AI Provider (${QulasExt.escapeHtml(ttsLabel)})" class="text-slate-300 hover:text-sky-300 text-xs px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700">⚙ ${QulasExt.escapeHtml(ttsLabel)}</button>
             <button type="button" onclick="QulasExt.stopTourPlayback()" class="text-slate-400 hover:text-white text-sm px-1.5">✕</button>
           </div>
         </div>
@@ -2713,11 +3523,12 @@
 
       const aiSettingsBtn = document.createElement('button');
       aiSettingsBtn.id = 'qs-btn-ai-settings';
-      aiSettingsBtn.className = 'qs-nav-btn qs-nav-btn-ghost';
-      aiSettingsBtn.innerHTML = `<span class="text-xs">⚙ AI</span>`;
-      aiSettingsBtn.title = 'Pengaturan AI Provider &amp; Suara Tour (Gemini TTS)';
-      aiSettingsBtn.onclick = () => QulasExt.openAISettingsModal();
+      aiSettingsBtn.className = 'qs-nav-btn qs-nav-btn-outline';
+      aiSettingsBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>AI</span>`;
+      aiSettingsBtn.title = 'AI Provider Manager (Text/Code AI &amp; TTS AI terpisah)';
+      aiSettingsBtn.onclick = () => QulasExt.openAISettingsModal('text');
       rightGroup.insertBefore(aiSettingsBtn, btnMarket);
+      QulasExt.syncAIProviderBadges();
 
       const saveWsBtn = document.createElement('button');
       saveWsBtn.id = 'qs-btn-save-ws';

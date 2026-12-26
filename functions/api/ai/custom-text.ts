@@ -1,0 +1,77 @@
+import {
+  COMPONENT_SYSTEM_INSTRUCTION,
+  extractJsonText,
+  FLOW_SYSTEM_INSTRUCTION,
+  jsonResponse,
+  type PagesContext,
+  readJsonBody,
+} from '../../../cloudflare/geminiShared';
+import { proxyCustomTextCompletion } from '../../../cloudflare/customProvider';
+
+export const onRequestPost = async (context: PagesContext) => {
+  try {
+    const body = await readJsonBody(context.request);
+    const mode = String(body?.mode || 'component');
+    const prompt = String(body?.prompt || '').trim();
+    const language = String(body?.language || 'id').trim();
+    const provider = body?.provider || {};
+
+    if (!prompt && mode !== 'test') {
+      return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
+    }
+
+    let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
+    let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+
+    if (mode === 'test') {
+      systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
+      userPrompt = 'Ping';
+    } else if (mode === 'flow') {
+      const palette = Array.isArray(body?.palette) ? body.palette.slice(0, 80) : [];
+      const paletteSummary = palette.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        ports: Array.isArray(c.ports)
+          ? c.ports.map((p: any, idx: number) => ({ portId: p.portId || `port-${idx}`, type: p.type }))
+          : [],
+        stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
+      }));
+      systemInstruction = FLOW_SYSTEM_INSTRUCTION;
+      userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+    } else if (mode === 'tour_script') {
+      systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
+      userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${body?.componentName || ''}\nDescription: ${body?.description || ''}\nRecorded actions:\n${JSON.stringify(body?.steps || [], null, 2)}`;
+    }
+
+    const result = await proxyCustomTextCompletion(
+      {
+        baseUrl: provider.baseUrl,
+        endpointPath: provider.endpointPath || '/chat/completions',
+        model: provider.model,
+        secretEnvName: provider.secretEnvName || '',
+        systemInstruction,
+        userPrompt,
+        temperature: typeof provider.temperature === 'number' ? provider.temperature : 0.6,
+        extraBody: provider.extraBody,
+        authHeader: provider.authHeader,
+        authPrefix: provider.authPrefix,
+      },
+      context.env as Record<string, string | undefined>,
+      false
+    );
+
+    if (result.status !== 200) {
+      return jsonResponse(result.body, result.status);
+    }
+
+    if (mode === 'test') {
+      return jsonResponse({ ok: true, model: result.body.rawModel, sample: String(result.body.text || '').slice(0, 120) });
+    }
+
+    const parsed = JSON.parse(extractJsonText(result.body.text));
+    return jsonResponse(parsed);
+  } catch (error: any) {
+    console.error('[Custom AI Text Error]', error);
+    return jsonResponse({ error: error?.message || 'Gagal memproses respons JSON dari provider.' }, 500);
+  }
+};
