@@ -1,4 +1,4 @@
-/* Qulas Flow Studio Extension Engine
+/* AQULAS Flow Studio Extension Engine
  * - 1:1 Port Editor coordinate parity with Tab Canvas
  * - Rich State (JSON) typed editor (no [object Object])
  * - SVG Icon upload + 24x24 normalization + PNG-to-SVG vector tracer
@@ -1176,7 +1176,7 @@
             <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
               <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div>
-                  <h3 class="text-base font-bold">Qulas AI Architect</h3>
+                  <h3 class="text-base font-bold">AQULAS AI Architect</h3>
                   <p class="text-xs text-slate-500 dark:text-slate-400">Buat komponen kustom atau seluruh flow otomatis dengan Gemini</p>
                 </div>
                 <div class="flex items-center gap-1.5">
@@ -1757,8 +1757,8 @@
       overlay.querySelector('#qs-ais-test').onclick = () => {
         const draft = readDraft();
         const sample = draft.ttsLang.startsWith('en')
-          ? 'Hello! This is your Qulas Flow Studio interactive tour voice.'
-          : 'Halo! Ini adalah suara panduan interaktif Qulas Flow Studio Anda.';
+          ? 'Hello! This is your AQULAS Flow Studio interactive tour voice.'
+          : 'Halo! Ini adalah suara panduan interaktif AQULAS Flow Studio Anda.';
         this.speakText(sample, draft.ttsLang, 1, null, draft);
       };
 
@@ -2518,7 +2518,7 @@
               </div>
               <div>
                 <div id="qs-icon-dim-badge" class="text-[11px] font-mono text-slate-500">Checking...</div>
-                <div class="text-[11px] text-slate-400">Standar ikon Qulas: SVG 24×24</div>
+                <div class="text-[11px] text-slate-400">Standar ikon AQULAS: SVG 24×24</div>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -2817,7 +2817,7 @@
       if (!document.getElementById('qs-mobile-dock')) {
         const dock = document.createElement('nav');
         dock.id = 'qs-mobile-dock';
-        dock.setAttribute('aria-label', 'Navigasi cepat Qulas');
+        dock.setAttribute('aria-label', 'Navigasi cepat AQULAS');
         dock.innerHTML = `
           <button type="button" id="qs-dock-sidebar" class="qs-dock-btn" aria-label="Komponen">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -3082,7 +3082,7 @@
       overlay.id = 'qs-ws-io-modal';
       overlay.className = 'fixed inset-0 z-[20300] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4';
       const buildPayloadJson = () => JSON.stringify({
-        app: 'Qulas Flow Studio',
+        app: 'AQULAS Flow Studio',
         version: '3.0',
         exportedAt: new Date().toISOString(),
         ...this.exportFullWorkspace(),
@@ -3109,7 +3109,7 @@
               </div>
             </div>
             <div id="qs-wsio-pane-import" class="space-y-3 hidden">
-              <p class="text-slate-600 dark:text-slate-300">Pilih file <b>.json</b> workspace Qulas atau tempel isi JSON di bawah, lalu pilih mode gabung atau ganti seluruh workspace.</p>
+              <p class="text-slate-600 dark:text-slate-300">Pilih file <b>.json</b> workspace AQULAS atau tempel isi JSON di bawah, lalu pilih mode gabung atau ganti seluruh workspace.</p>
               <div class="flex items-center gap-2">
                 <input id="qs-wsio-file" type="file" accept=".json,application/json" class="hidden" />
                 <button type="button" id="qs-wsio-pick" class="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-sky-500 font-semibold">📂 Pilih File .JSON</button>
@@ -3166,7 +3166,7 @@
         const a = document.createElement('a');
         a.href = url;
         const stamp = new Date().toISOString().slice(0, 10);
-        a.download = `qulas-workspace-${stamp}.json`;
+        a.download = `aqulas-workspace-${stamp}.json`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -3410,7 +3410,7 @@
           { badge: 'Pasang', action: 'add_node', nodeRef: 'dbg1', componentId: 'debug-component', x: 630, y: 180, title: 'Tambah Debug Display', narration: 'Tambahkan Debug di sebelah kanan untuk melihat setiap hasil keluaran.', metaSummary: 'add_node debug-component' },
           { badge: 'Koneksi', action: 'connect', sourceRef: 'btn1', sourcePort: 'port-0', targetRef: 'inp1', targetPort: 'port-0', title: 'Kabel Button → Text Input', narration: 'Sambungkan output Button ke input port-0 Text Input.', metaSummary: 'connect btn1.port-0 → inp1.port-0' },
           { badge: 'Koneksi', action: 'connect', sourceRef: 'inp1', sourcePort: 'port-1', targetRef: 'dbg1', targetPort: 'port-0', title: 'Kabel Text Input → Debug', narration: 'Sambungkan output port-1 Text Input ke input Debug.', metaSummary: 'connect inp1.port-1 → dbg1.port-0' },
-          { badge: 'Contoh 1 → Hasil 1', action: 'set_value', nodeRef: 'inp1', value: 'Halo Qulas', resultRef: 'dbg1', title: 'Contoh 1: Ketik "Halo Qulas"', narration: 'Contoh 1: kita isi kolom teks dengan "Halo Qulas". Hasil 1 langsung tampil di Debug sebagai "Halo Qulas".', metaSummary: 'input="Halo Qulas" → Debug' },
+          { badge: 'Contoh 1 → Hasil 1', action: 'set_value', nodeRef: 'inp1', value: 'Halo AQULAS', resultRef: 'dbg1', title: 'Contoh 1: Ketik "Halo AQULAS"', narration: 'Contoh 1: kita isi kolom teks dengan "Halo AQULAS". Hasil 1 langsung tampil di Debug sebagai "Halo AQULAS".', metaSummary: 'input="Halo AQULAS" → Debug' },
           { badge: 'Contoh 2 → Hasil 2', action: 'set_value', nodeRef: 'inp1', value: 'Contoh Kedua 123', resultRef: 'dbg1', title: 'Contoh 2: Ketik "Contoh Kedua 123"', narration: 'Contoh 2: ubah isi teks menjadi "Contoh Kedua 123". Hasil 2 otomatis terbarui di Debug!', metaSummary: 'input="Contoh Kedua 123" → Debug' },
           { badge: 'Contoh 3 → Hasil 3', action: 'click_node', nodeRef: 'btn1', resultRef: 'dbg1', title: 'Contoh 3: Klik Button Pemicu', narration: 'Contoh 3: klik tombol Click me. Button mengirim sinyal "tes" ke Text Input dan meneruskannya ke Debug sebagai Hasil 3!', metaSummary: 'click btn1 → Input & Debug: tes' },
         ],
@@ -3488,11 +3488,11 @@
       {
         id: 'ex-basic-echo',
         title: 'Basic Button → Text Input → Debug',
-        description: 'Alur dasar Qulas: tombol dan kolom teks mengalirkan hasil langsung ke Debug.',
+        description: 'Alur dasar AQULAS: tombol dan kolom teks mengalirkan hasil langsung ke Debug.',
         group: 'Basic',
         flow: [
           { id: 'exb-1', type: 'button-component', position: { x: 130, y: 180 }, state: {} },
-          { id: 'exb-2', type: 'text-input-component', position: { x: 350, y: 180 }, state: { value: 'Halo Qulas!' } },
+          { id: 'exb-2', type: 'text-input-component', position: { x: 350, y: 180 }, state: { value: 'Halo AQULAS!' } },
           { id: 'exb-3', type: 'debug-component', position: { x: 630, y: 180 }, state: { content: '...' } },
         ],
         connections: [
@@ -4646,7 +4646,7 @@
     \`,
     template: \`
       <div class="demo-plugin-card">
-        <h3 style="margin:0 0 6px;font-size:15px;">Halo dari Plugin Qulas</h3>
+        <h3 style="margin:0 0 6px;font-size:15px;">Halo dari Plugin AQULAS</h3>
         <p style="margin:0;font-size:12px;opacity:0.75;">Klik tombol di bawah untuk menguji interaksi langsung.</p>
         <button class="demo-plugin-btn" id="demo-btn">Hitung: <span id="demo-cnt">0</span></button>
       </div>
@@ -4731,7 +4731,7 @@
                   <textarea id="qs-pe-textarea" class="qs-pe-textarea" spellcheck="false"></textarea>
                 </div>
                 <div id="qs-pe-guide-wrap" class="qs-pe-guide-wrap hidden">
-                  <h5>Struktur Plugin Qulas</h5>
+                  <h5>Struktur Plugin AQULAS</h5>
                   <p>Plugin harus mengembalikan objek dengan <code>style</code> (CSS), <code>template</code> (HTML), dan <code>script</code> (fungsi interaksi / <code>onMount()</code>).</p>
                   <div class="qs-pe-snippets">
                     <button type="button" data-pe-snip="card">Sisipkan Starter UI Card</button>

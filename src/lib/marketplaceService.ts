@@ -54,7 +54,7 @@ function cleanForFirestore<T>(val: T): T {
 
 export async function syncUserProfile(user: User, provider: 'google' | 'password'): Promise<UserProfile> {
   const uid = user.uid;
-  const displayName = (user.displayName || user.email?.split('@')[0] || 'Qulas Creator').slice(0, 80);
+  const displayName = (user.displayName || user.email?.split('@')[0] || 'AQULAS Creator').slice(0, 80);
   const email = (user.email || `${uid}@users.local`).slice(0, 160);
   const photoURL = (user.photoURL || '').slice(0, 500);
 
@@ -224,7 +224,7 @@ export async function publishMarketplaceItem(
   const docData = {
     id,
     ownerId: user.uid,
-    authorName: (user.displayName || 'Qulas Creator').slice(0, 80),
+    authorName: (user.displayName || 'AQULAS Creator').slice(0, 80),
     authorPhoto: (user.photoURL || '').slice(0, 500),
     itemType: input.itemType,
     title: input.title.trim().slice(0, 100),
@@ -324,7 +324,7 @@ export async function saveUserWorkspace(
   uid: string,
   workspaceData: WorkspacePayload,
   workspaceId = 'default',
-  title = 'Qulas Workspace'
+  title = 'AQULAS Workspace'
 ): Promise<void> {
   const path = `users/${uid}/workspaces/${workspaceId}`;
   const safeData = cleanForFirestore({
@@ -336,7 +336,7 @@ export async function saveUserWorkspace(
     await setDoc(doc(db, 'users', uid, 'workspaces', workspaceId), {
       id: workspaceId,
       ownerId: uid,
-      title: (title || 'Qulas Workspace').slice(0, 100),
+      title: (title || 'AQULAS Workspace').slice(0, 100),
       version: '2.1',
       data: safeData,
       updatedAt: serverTimestamp(),

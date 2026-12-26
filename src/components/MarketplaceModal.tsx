@@ -194,7 +194,7 @@ export const MarketplaceModal: React.FC<MarketplaceModalProps> = ({
         ]);
         setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, downloads: it.downloads + 1 } : it)));
         onInstallItem(item);
-        flash(`"${item.title}" dibeli (simulasi) dan langsung dipasang ke Qulas.`);
+        flash(`"${item.title}" dibeli (simulasi) dan langsung dipasang ke AQULAS.`);
         setSelectedItem(null);
       } catch (err) {
         setError('Gagal menyimpan transaksi. Pastikan Anda sudah login.');
@@ -235,7 +235,7 @@ export const MarketplaceModal: React.FC<MarketplaceModalProps> = ({
       return;
     }
     if (!snapshot) {
-      setError('Data editor Qulas belum siap. Coba muat ulang.');
+      setError('Data editor AQULAS belum siap. Coba muat ulang.');
       return;
     }
     if (pubTitle.trim().length < 2) {
@@ -359,7 +359,7 @@ export const MarketplaceModal: React.FC<MarketplaceModalProps> = ({
         {/* Top Bar Contract (single row, 3 zones) */}
         <header className="px-5 py-3.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-6 shrink-0">
           <div className="font-bold text-base tracking-tight whitespace-nowrap shrink-0">
-            Qulas Marketplace
+            AQULAS Marketplace
           </div>
 
           <nav className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
@@ -441,7 +441,7 @@ export const MarketplaceModal: React.FC<MarketplaceModalProps> = ({
               <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 h-44 sm:h-52 flex items-end">
                 <img
                   src="/src/assets/images/marketplace_hero_nodes_1798101090638.jpg"
-                  alt="Abstract connected Qulas flow nodes"
+                  alt="Abstract connected AQULAS flow nodes"
                   referrerPolicy="no-referrer"
                   className="absolute inset-0 w-full h-full object-cover opacity-80"
                 />
@@ -685,7 +685,7 @@ export const MarketplaceModal: React.FC<MarketplaceModalProps> = ({
               <div className="mb-6">
                 <h2 className="text-lg font-bold tracking-tight">Unggah ke Marketplace</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Pilih jenis paket dari editor Qulas Anda saat ini, atur harga gratis atau berbayar, lalu bagikan ke komunitas.
+                  Pilih jenis paket dari editor AQULAS Anda saat ini, atur harga gratis atau berbayar, lalu bagikan ke komunitas.
                 </p>
               </div>
 

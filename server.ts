@@ -38,7 +38,7 @@ function resolveTtsVoice(raw: unknown): string {
   return ALLOWED_TTS_VOICES.has(voice) ? voice : 'Kore';
 }
 
-const COMPONENT_SYSTEM_INSTRUCTION = `You are an expert Qulas Flow Studio component architect.
+const COMPONENT_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio component architect.
 Return STRICT JSON only (no markdown fences, no commentary outside JSON) following this schema:
 {
   "components": [
@@ -74,8 +74,8 @@ Rules:
 - Input ports go near x: -6 on the left; output ports go near the right edge matching the component width (e.g. w-44 is 176px, so x: 170). Vertically space multiple ports by at least 24px (e.g., y: 24, 52, 80).
 - Support rich data types in state where appropriate (strings, numbers, booleans, arrays, objects).`;
 
-const FLOW_SYSTEM_INSTRUCTION = `You are an expert Qulas Flow Studio automation architect.
-Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable Qulas Flow!
+const FLOW_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio automation architect.
+Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable AQULAS Flow!
 Return STRICT JSON only matching this schema:
 {
   "title": "Short Flow Title",
@@ -370,7 +370,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3000);
   app.listen(port, '0.0.0.0', () => {
-    console.log(`Qulas Flow Studio running on http://0.0.0.0:${port}`);
+    console.log(`AQULAS Flow Studio running on http://0.0.0.0:${port}`);
   });
 }
 

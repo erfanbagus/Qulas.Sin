@@ -147,7 +147,7 @@ export default function App() {
         } catch {
           profile = {
             uid: fbUser.uid,
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Qulas User',
+            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'AQULAS User',
             email: fbUser.email || '',
             photoURL: fbUser.photoURL || '',
             provider,
@@ -255,7 +255,7 @@ export default function App() {
       const reqId = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const timer = setTimeout(() => {
         delete pendingExportRef.current[reqId];
-        reject(new Error('Timeout membaca data editor Qulas'));
+        reject(new Error('Timeout membaca data editor AQULAS'));
       }, 4000);
       pendingExportRef.current[reqId] = (data) => {
         clearTimeout(timer);
@@ -293,7 +293,7 @@ export default function App() {
       <iframe
         ref={iframeRef}
         src="/qulas.html"
-        title="Qulas - Flow Logic & Marketplace"
+        title="AQULAS - Flow Logic & Marketplace"
         className="w-full h-full border-0 block"
       />
 

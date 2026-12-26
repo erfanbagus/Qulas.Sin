@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Qulas - Flow Logic & Marketplace</title>
+    <title>AQULAS - Flow Logic & Marketplace</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = { darkMode: 'class' };
@@ -2896,7 +2896,7 @@
                         status.classList.remove("text-red-500");
 
                         // SYSTEM PROMPT
-                        const systemInstruction = `You are the Lead Component Architect for 'Qulas', a flow - based low - code engine.
+                        const systemInstruction = `You are the Lead Component Architect for 'AQULAS', a flow - based low - code engine.
 YOUR GOAL: Generate a JSON Object containing an ARRAY of Component Objects and an EXAMPLE usage flow.
 
 ### 1. OUTPUT FORMAT(STRICT)
@@ -2946,7 +2946,7 @@ Structure:
   - Adjust \`y\` positions to avoid overlapping ports.
 
 **RULE B: EVENT HANDLERS**
-- Qulas does not support standard \`addEventListener\`.
+- AQULAS does not support standard \`addEventListener\`.
 - You MUST use inline HTML attributes calling the global scope.
 - Pattern: \`onclick = "mip4U.global[this.closest('.cmp-ctr').id].YOUR_FUNCTION_NAME(this)"\`
 - \`onchange\`, \`oninput\`, etc., follow the same pattern.
@@ -3058,7 +3058,7 @@ Study this example carefully.
 
                                 if (provider === 'openrouter') {
                                     headers['HTTP-Referer'] = window.location.href;
-                                    headers['X-Title'] = 'Qulas Flow Editor';
+                                    headers['X-Title'] = 'AQULAS Flow Editor';
                                 }
 
                                 fetchUrl = `${baseUrl}/chat/completions`;
@@ -4992,7 +4992,7 @@ Study this example carefully.
                         <div class="w-20 h-20 bg-indigo-600 rounded-2xl mx-auto mb-6 flex items-center justify-center shadow-xl shadow-indigo-100">
                              <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                         </div>
-                        <h2 class="text-2xl font-black text-slate-800 mb-2">Qulas Flow</h2>
+                        <h2 class="text-2xl font-black text-slate-800 mb-2">AQULAS Flow</h2>
                         <p class="text-slate-500 text-sm mb-8 leading-relaxed">Sistem Low-Code untuk membuat komponen marketplace dan otomasi flow bisnis Anda.</p>
                         
                         <div id="google-login-btn-main" class="flex justify-center"></div>
@@ -5134,7 +5134,7 @@ Study this example carefully.
                 type: 'component',
                 name: 'AI Summarizer',
                 description: 'Komponen untuk merangkum teks menggunakan LLM.',
-                author: 'Qulas Team',
+                author: 'AQULAS Team',
                 config: { id: "logic-and", name: "AND", type: "init", isSystem: true, icon: `<svg viewBox="0 0 40 40" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5 V35 H20 A15 15 0 0 0 20 5 Z" /></svg>`, init: (mip) => ({ state: { inputs: {} }, ports: [{ x: -5, y: 15, type: "in", className: `bg-blue-500` }, { x: -5, y: 45, type: "in", className: `bg-blue-500` }, { x: 75, y: 30, type: "out", className: `bg-green-500` }], template: ` <div class="w-[60px] h-[60px]"> <svg viewBox="0 0 60 60" class="w-fit h-fit"> <path d="M10 5 V55 H30 A25 25 0 0 0 30 5 Z" class="gate-body" /> <line x1="0" y1="15" x2="10" y2="15" class="gate-pin" /> <line x1="0" y1="45" x2="10" y2="45" class="gate-pin" /> <line x1="55" y1="30" x2="60" y2="30" class="gate-pin" /> <text x="25" y="35" font-size="12" fill="black" font-family="monospace" font-weight="bold">&</text> </svg> </div> `, script: { main: function (data, scope, portId) { if (!scope.state) scope.state = { inputs: {} }; if (!scope.state.inputs) scope.state.inputs = {}; if (portId && data !== undefined) scope.state.inputs[portId] = Boolean(data); const a = scope.state.inputs['port-0'] || false; const b = scope.state.inputs['port-1'] || false; return a && b; } } }) }
             }
         ];

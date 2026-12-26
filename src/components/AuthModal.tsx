@@ -102,7 +102,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold tracking-tight">
-              {user ? 'Akun Qulas' : mode === 'login' ? 'Masuk ke Qulas' : 'Buat Akun Baru'}
+              {user ? 'Akun AQULAS' : mode === 'login' ? 'Masuk ke AQULAS' : 'Buat Akun Baru'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {user
