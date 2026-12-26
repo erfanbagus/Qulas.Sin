@@ -1,11 +1,11 @@
 import {
-  createGeminiClients,
-  extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
   jsonResponse,
   type PagesContext,
   readJsonBody,
+  resolveGeminiApiKey,
   resolveTextModel,
+  runGeminiJsonInteraction,
 } from '../../../cloudflare/geminiShared';
 
 export const onRequestPost = async (context: PagesContext) => {
@@ -17,11 +17,11 @@ export const onRequestPost = async (context: PagesContext) => {
     if (!prompt) {
       return jsonResponse({ error: 'Deskripsi flow tidak boleh kosong.' }, 400);
     }
-    const apiKey = context.env.GEMINI_API_KEY;
+    const apiKey = resolveGeminiApiKey(body?.apiKey, context.env.GEMINI_API_KEY);
     if (!apiKey) {
       return jsonResponse(
-        { error: 'GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables.' },
-        500
+        { error: 'API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.' },
+        401
       );
     }
 
@@ -37,24 +37,12 @@ export const onRequestPost = async (context: PagesContext) => {
       stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
     }));
 
-    const { ai } = createGeminiClients(apiKey);
-    const model = resolveTextModel(body?.model);
-    const interaction = await ai.interactions.create({
-      model,
-      system_instruction: FLOW_SYSTEM_INSTRUCTION,
+    const parsed = await runGeminiJsonInteraction(apiKey, {
+      model: resolveTextModel(body?.model),
+      systemInstruction: FLOW_SYSTEM_INSTRUCTION,
       input: `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-      },
-      generation_config: {
-        thinking_level: 'low',
-      },
-      store: false,
+      thinkingLevel: 'low',
     });
-
-    const raw = extractJsonText(interaction.output_text);
-    const parsed = JSON.parse(raw);
     return jsonResponse(parsed);
   } catch (error: any) {
     console.error('[AI Flow Error]', error);

@@ -48,6 +48,7 @@ export const onRequestPost = async (context: PagesContext) => {
         baseUrl: provider.baseUrl,
         endpointPath: provider.endpointPath || '/chat/completions',
         model: provider.model,
+        apiKey: provider.apiKey || body?.apiKey || '',
         secretEnvName: provider.secretEnvName || '',
         systemInstruction,
         userPrompt,

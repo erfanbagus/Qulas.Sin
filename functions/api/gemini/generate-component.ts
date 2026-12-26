@@ -1,47 +1,47 @@
 import {
   COMPONENT_SYSTEM_INSTRUCTION,
-  createGeminiClients,
-  extractJsonText,
   jsonResponse,
   type PagesContext,
   readJsonBody,
+  resolveGeminiApiKey,
   resolveTextModel,
+  runGeminiJsonInteraction,
 } from '../../../cloudflare/geminiShared';
 
 export const onRequestPost = async (context: PagesContext) => {
   try {
     const body = await readJsonBody(context.request);
+    const mode = String(body?.mode || 'component');
     const prompt = String(body?.prompt || '').trim();
     const language = String(body?.language || 'id').trim();
-    if (!prompt) {
+    if (!prompt && mode !== 'test') {
       return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
     }
-    const apiKey = context.env.GEMINI_API_KEY;
+    const apiKey = resolveGeminiApiKey(body?.apiKey, context.env.GEMINI_API_KEY);
     if (!apiKey) {
       return jsonResponse(
-        { error: 'GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables.' },
-        500
+        { error: 'API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.' },
+        401
       );
     }
 
-    const { ai } = createGeminiClients(apiKey);
     const model = resolveTextModel(body?.model);
-    const interaction = await ai.interactions.create({
-      model,
-      system_instruction: COMPONENT_SYSTEM_INSTRUCTION,
-      input: `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-      },
-      generation_config: {
-        thinking_level: 'low',
-      },
-      store: false,
-    });
+    if (mode === 'test') {
+      const parsed = await runGeminiJsonInteraction(apiKey, {
+        model,
+        systemInstruction: 'Reply strictly with JSON: {"ok":true,"message":"connected"}',
+        input: 'Ping',
+        thinkingLevel: 'minimal',
+      });
+      return jsonResponse({ ok: true, model, sample: JSON.stringify(parsed).slice(0, 120) });
+    }
 
-    const raw = extractJsonText(interaction.output_text);
-    const parsed = JSON.parse(raw);
+    const parsed = await runGeminiJsonInteraction(apiKey, {
+      model,
+      systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+      input: `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`,
+      thinkingLevel: 'low',
+    });
     return jsonResponse(parsed);
   } catch (error: any) {
     console.error('[AI Component Error]', error);

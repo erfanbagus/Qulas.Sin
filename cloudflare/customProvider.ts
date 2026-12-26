@@ -82,11 +82,45 @@ export function getSecretsStatus(env: Record<string, string | undefined>, extraN
   return out;
 }
 
+function resolveProviderAuthToken(
+  apiKey: string | undefined,
+  secretEnvName: string | undefined,
+  env: Record<string, string | undefined>
+): { ok: true; token: string } | { ok: false; status: number; error: string } {
+  const directKey = String(apiKey || '').trim();
+  if (directKey) {
+    return { ok: true, token: directKey };
+  }
+
+  if (secretEnvName) {
+    const safeName = isValidSecretEnvName(secretEnvName);
+    if (!safeName) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'API Key belum diisi di Pengaturan AI Provider.',
+      };
+    }
+    const envToken = env[safeName];
+    if (!envToken || !String(envToken).trim()) {
+      return {
+        ok: false,
+        status: 400,
+        error: `API Key belum diisi di Pengaturan AI Provider (dan secret server ${safeName} belum dikonfigurasi).`,
+      };
+    }
+    return { ok: true, token: String(envToken).trim() };
+  }
+
+  return { ok: true, token: '' };
+}
+
 export async function proxyCustomTextCompletion(
   params: {
     baseUrl: string;
     endpointPath?: string;
     model: string;
+    apiKey?: string;
     secretEnvName?: string;
     systemInstruction: string;
     userPrompt: string;
@@ -115,24 +149,14 @@ export async function proxyCustomTextCompletion(
     'Content-Type': 'application/json',
   };
 
-  if (params.secretEnvName) {
-    const safeName = isValidSecretEnvName(params.secretEnvName);
-    if (!safeName) {
-      return {
-        status: 400,
-        body: { error: 'Jangan masukkan nilai API key. Isi nama variabel secret berformat HURUF_BESAR yang berakhiran _API_KEY, _KEY, atau _TOKEN (contoh: KENARI_API_KEY).' },
-      };
-    }
-    const token = env[safeName];
-    if (!token || !String(token).trim()) {
-      return {
-        status: 500,
-        body: { error: `Secret ${safeName} belum diisi di Server / Cloudflare Pages Variables & Secrets.` },
-      };
-    }
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env);
+  if (!authResolved.ok) {
+    return { status: authResolved.status, body: { error: authResolved.error } };
+  }
+  if (authResolved.token) {
     const headerKey = String(params.authHeader || 'Authorization').trim() || 'Authorization';
     const prefix = params.authPrefix === undefined ? 'Bearer ' : String(params.authPrefix);
-    headers[headerKey] = `${prefix}${String(token).trim()}`;
+    headers[headerKey] = `${prefix}${authResolved.token}`;
   }
 
   const payload: Record<string, any> = {
@@ -186,6 +210,7 @@ export async function proxyCustomTts(
     language?: string;
     speed?: number;
     responseFormat?: string;
+    apiKey?: string;
     secretEnvName?: string;
     extraBody?: Record<string, any>;
     authHeader?: string;
@@ -211,24 +236,14 @@ export async function proxyCustomTts(
     'Content-Type': 'application/json',
   };
 
-  if (params.secretEnvName) {
-    const safeName = isValidSecretEnvName(params.secretEnvName);
-    if (!safeName) {
-      return {
-        status: 400,
-        body: { error: 'Jangan masukkan nilai API key. Isi nama variabel secret berformat HURUF_BESAR yang berakhiran _API_KEY, _KEY, atau _TOKEN (contoh: KENARI_API_KEY).' },
-      };
-    }
-    const token = env[safeName];
-    if (!token || !String(token).trim()) {
-      return {
-        status: 500,
-        body: { error: `Secret ${safeName} belum diisi di Server / Cloudflare Pages Variables & Secrets.` },
-      };
-    }
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env);
+  if (!authResolved.ok) {
+    return { status: authResolved.status, body: { error: authResolved.error } };
+  }
+  if (authResolved.token) {
     const headerKey = String(params.authHeader || 'Authorization').trim() || 'Authorization';
     const prefix = params.authPrefix === undefined ? 'Bearer ' : String(params.authPrefix);
-    headers[headerKey] = `${prefix}${String(token).trim()}`;
+    headers[headerKey] = `${prefix}${authResolved.token}`;
   }
 
   const payload: Record<string, any> = {

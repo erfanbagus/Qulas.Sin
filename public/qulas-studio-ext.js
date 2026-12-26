@@ -1255,16 +1255,15 @@
           }
           if (QulasExt.aiMode === 'component') {
             const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
+            const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, language, model: textProv.model }
-              : { mode: 'component', prompt, language, provider: customProvPayload };
-            const res = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(body),
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Gagal generate komponen');
+              ? { prompt, language, model: textProv.model, apiKey }
+              : { mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } };
+            const data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
+              isGemini
+                ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, model: textProv.model, apiKey })
+                : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } })
+            ));
             const comps = Array.isArray(data.components) ? data.components : [data];
             comps.forEach((c) => {
               if (c.icon) c.icon = QulasExt.normalizeSvgTo24(c.icon).svg;
@@ -1298,16 +1297,15 @@
             });
 
             const endpoint = isGemini ? '/api/gemini/generate-flow' : '/api/ai/custom-text';
+            const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, palette, language, model: textProv.model }
-              : { mode: 'flow', prompt, palette, language, provider: customProvPayload };
-            const res = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(body),
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Gagal generate flow');
+              ? { prompt, palette, language, model: textProv.model, apiKey }
+              : { mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } };
+            const data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
+              isGemini
+                ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey })
+                : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } })
+            ));
 
             QulasExt.applyGeneratedFlow(data, language);
             document.getElementById('qs-ai-studio-modal').classList.add('hidden');
@@ -1570,28 +1568,45 @@
           customProvPayload = { ...textProv, extraBody: parsedExtra };
         }
         const endpoint = isGemini ? '/api/gemini/generate-tour-script' : '/api/ai/custom-text';
+        const apiKey = this.getEffectiveProviderApiKey(textProv);
+        const stepSummary = d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary }));
         const payload = isGemini
           ? {
               componentName: compName,
               description: d.description,
               language: d.language === 'id-ID' ? 'id' : 'en',
-              steps: d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary })),
+              model: textProv.model,
+              apiKey,
+              steps: stepSummary,
             }
           : {
               mode: 'tour_script',
               componentName: compName,
               description: d.description,
               language: d.language === 'id-ID' ? 'id' : 'en',
-              steps: d.steps.map((s) => ({ action: s.action, title: s.title, meta: s.metaSummary })),
-              provider: customProvPayload,
+              steps: stepSummary,
+              provider: { ...customProvPayload, apiKey },
             };
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Gagal membuat naskah');
+        const data = await this.callAIJsonEndpoint(endpoint, payload, () => (
+          isGemini
+            ? this.directGeminiTextCall({
+                mode: 'tour_script',
+                componentName: compName,
+                description: d.description,
+                language: d.language === 'id-ID' ? 'id' : 'en',
+                steps: stepSummary,
+                model: textProv.model,
+                apiKey,
+              })
+            : this.directCustomTextCall({
+                mode: 'tour_script',
+                componentName: compName,
+                description: d.description,
+                language: d.language === 'id-ID' ? 'id' : 'en',
+                steps: stepSummary,
+                provider: { ...customProvPayload, apiKey },
+              })
+        ));
         if (data.title) d.title = data.title;
         if (Array.isArray(data.steps)) {
           data.steps.forEach((gs, i) => {
@@ -1664,10 +1679,16 @@
       this.toast(`Rekaman selesai (${this.tour.currentDraft.steps.length} langkah). Edit cerita atau klik Buat Naskah AI!`, 'success');
     },
 
-    // --- DUAL INDEPENDENT AI PROVIDER MANAGER (TEXT/CODE AI + TTS AI, GEMINI DEFAULTS) ---
+    // --- DUAL INDEPENDENT AI PROVIDER MANAGER (TEXT/CODE AI + TTS AI, PER-ACCOUNT & GUEST API KEYS) ---
+    getAIStorageScopeKey(uid = null) {
+      const targetUid = uid !== undefined && uid !== null ? String(uid).trim() : '';
+      return targetUid ? `qulas_ai_providers_v2_uid_${targetUid}` : 'qulas_ai_providers_v2_guest';
+    },
+
     getDefaultAIProviderStore() {
       return {
         version: 2,
+        updatedAt: 0,
         activeTextProviderId: 'gemini',
         activeTtsProviderId: 'gemini-tts',
         autoFallbackTts: true,
@@ -1679,6 +1700,7 @@
             name: 'Gemini (Default)',
             type: 'gemini',
             model: 'gemini-helium',
+            apiKey: '',
             baseUrl: '',
             endpointPath: '',
             secretEnvName: 'GEMINI_API_KEY',
@@ -1693,6 +1715,7 @@
             name: 'Kenari AI',
             type: 'openai_compat',
             model: 'kenari-coder',
+            apiKey: '',
             baseUrl: 'https://api.kenari.ai/v1',
             endpointPath: '/chat/completions',
             secretEnvName: 'KENARI_API_KEY',
@@ -1712,6 +1735,7 @@
             voice: 'Kore',
             language: 'id-ID',
             responseFormat: 'wav',
+            apiKey: '',
             baseUrl: '',
             endpointPath: '',
             secretEnvName: 'GEMINI_API_KEY',
@@ -1728,6 +1752,7 @@
             voice: 'default',
             language: 'id-ID',
             responseFormat: 'speech',
+            apiKey: '',
             baseUrl: '',
             endpointPath: '',
             secretEnvName: '',
@@ -1744,6 +1769,7 @@
             voice: 'alloy',
             language: 'id-ID',
             responseFormat: 'mp3',
+            apiKey: '',
             baseUrl: 'https://api.kenari.ai/v1',
             endpointPath: '/audio/speech',
             secretEnvName: 'KENARI_API_KEY',
@@ -1755,59 +1781,275 @@
       };
     },
 
+    normalizeAIProviderStore(parsed) {
+      const defaults = this.getDefaultAIProviderStore();
+      if (!parsed || typeof parsed !== 'object') return defaults;
+
+      const textList = Array.isArray(parsed.textProviders) && parsed.textProviders.length > 0
+        ? parsed.textProviders.map((p) => ({ ...p, apiKey: String(p?.apiKey || '') }))
+        : defaults.textProviders;
+      const ttsList = Array.isArray(parsed.ttsProviders) && parsed.ttsProviders.length > 0
+        ? parsed.ttsProviders.map((p) => ({ ...p, apiKey: String(p?.apiKey || '') }))
+        : defaults.ttsProviders;
+
+      if (!textList.some((p) => p.id === 'gemini')) textList.unshift(defaults.textProviders[0]);
+      if (!ttsList.some((p) => p.id === 'gemini-tts')) ttsList.unshift(defaults.ttsProviders[0]);
+      if (!ttsList.some((p) => p.id === 'browser-tts')) ttsList.splice(1, 0, defaults.ttsProviders[1]);
+
+      const activeTextId = textList.some((p) => p.id === parsed.activeTextProviderId) ? parsed.activeTextProviderId : 'gemini';
+      const activeTtsId = ttsList.some((p) => p.id === parsed.activeTtsProviderId) ? parsed.activeTtsProviderId : 'gemini-tts';
+      return {
+        version: 2,
+        updatedAt: Number(parsed.updatedAt) || 0,
+        activeTextProviderId: activeTextId,
+        activeTtsProviderId: activeTtsId,
+        autoFallbackTts: parsed.autoFallbackTts !== undefined ? Boolean(parsed.autoFallbackTts) : true,
+        ttsRate: Number(parsed.ttsRate) > 0 ? Math.max(0.6, Math.min(2, Number(parsed.ttsRate))) : 1,
+        textProviders: textList,
+        ttsProviders: ttsList,
+      };
+    },
+
     getAIProviderStore() {
       const defaults = this.getDefaultAIProviderStore();
+      const uid = this.activeUser?.uid || null;
+      const scopeKey = this.getAIStorageScopeKey(uid);
       try {
-        const raw = localStorage.getItem('qulas_ai_providers_v2');
+        const raw = localStorage.getItem(scopeKey);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          const textList = Array.isArray(parsed.textProviders) && parsed.textProviders.length > 0
-            ? parsed.textProviders
-            : defaults.textProviders;
-          const ttsList = Array.isArray(parsed.ttsProviders) && parsed.ttsProviders.length > 0
-            ? parsed.ttsProviders
-            : defaults.ttsProviders;
-          // Ensure built-in defaults always exist
-          if (!textList.some((p) => p.id === 'gemini')) textList.unshift(defaults.textProviders[0]);
-          if (!ttsList.some((p) => p.id === 'gemini-tts')) ttsList.unshift(defaults.ttsProviders[0]);
-          if (!ttsList.some((p) => p.id === 'browser-tts')) ttsList.splice(1, 0, defaults.ttsProviders[1]);
-
-          const activeTextId = textList.some((p) => p.id === parsed.activeTextProviderId) ? parsed.activeTextProviderId : 'gemini';
-          const activeTtsId = ttsList.some((p) => p.id === parsed.activeTtsProviderId) ? parsed.activeTtsProviderId : 'gemini-tts';
-          return {
-            version: 2,
-            activeTextProviderId: activeTextId,
-            activeTtsProviderId: activeTtsId,
-            autoFallbackTts: parsed.autoFallbackTts !== undefined ? Boolean(parsed.autoFallbackTts) : true,
-            ttsRate: Number(parsed.ttsRate) > 0 ? Math.max(0.6, Math.min(2, Number(parsed.ttsRate))) : 1,
-            textProviders: textList,
-            ttsProviders: ttsList,
-          };
+          return this.normalizeAIProviderStore(JSON.parse(raw));
         }
 
-        // Smooth migration from legacy qulas_ai_settings_v1
-        const legacyRaw = localStorage.getItem('qulas_ai_settings_v1');
-        if (legacyRaw) {
-          const leg = JSON.parse(legacyRaw);
-          if (leg.aiModel) defaults.textProviders[0].model = leg.aiModel;
-          if (leg.ttsVoice) defaults.ttsProviders[0].voice = leg.ttsVoice;
-          if (leg.ttsLang) {
-            defaults.ttsProviders[0].language = leg.ttsLang;
-            defaults.ttsProviders[1].language = leg.ttsLang;
+        // Migrate legacy guest keys only for non-logged-in sessions
+        if (!uid) {
+          const legacyV2 = localStorage.getItem('qulas_ai_providers_v2');
+          if (legacyV2) {
+            const normalized = this.normalizeAIProviderStore(JSON.parse(legacyV2));
+            try { localStorage.setItem(scopeKey, JSON.stringify(normalized)); } catch (e) {}
+            return normalized;
           }
-          if (leg.ttsProvider === 'browser') defaults.activeTtsProviderId = 'browser-tts';
-          if (leg.autoFallbackTts !== undefined) defaults.autoFallbackTts = Boolean(leg.autoFallbackTts);
+          const legacyRaw = localStorage.getItem('qulas_ai_settings_v1');
+          if (legacyRaw) {
+            const leg = JSON.parse(legacyRaw);
+            if (leg.aiModel) defaults.textProviders[0].model = leg.aiModel;
+            if (leg.ttsVoice) defaults.ttsProviders[0].voice = leg.ttsVoice;
+            if (leg.ttsLang) {
+              defaults.ttsProviders[0].language = leg.ttsLang;
+              defaults.ttsProviders[1].language = leg.ttsLang;
+            }
+            if (leg.ttsProvider === 'browser') defaults.activeTtsProviderId = 'browser-tts';
+            if (leg.autoFallbackTts !== undefined) defaults.autoFallbackTts = Boolean(leg.autoFallbackTts);
+          }
         }
       } catch (e) {}
       return defaults;
     },
 
-    saveAIProviderStore(store) {
+    saveAIProviderStore(store, syncCloud = true) {
+      const uid = this.activeUser?.uid || null;
+      const scopeKey = this.getAIStorageScopeKey(uid);
+      const normalized = this.normalizeAIProviderStore({
+        ...store,
+        updatedAt: syncCloud ? Date.now() : (Number(store?.updatedAt) || Date.now()),
+      });
       try {
-        localStorage.setItem('qulas_ai_providers_v2', JSON.stringify(store));
+        localStorage.setItem(scopeKey, JSON.stringify(normalized));
       } catch (e) {}
       this.syncAIProviderBadges();
-      return store;
+      if (syncCloud && uid) {
+        window.parent.postMessage({ type: 'QULAS_SAVE_AI_SETTINGS', uid, settings: normalized }, '*');
+      }
+      return normalized;
+    },
+
+    applyCloudAISettings(uid, cloudSettings) {
+      const currentUid = this.activeUser?.uid || null;
+      if ((uid || null) !== currentUid) return;
+      if (currentUid && cloudSettings && typeof cloudSettings === 'object') {
+        const scopeKey = this.getAIStorageScopeKey(currentUid);
+        let localParsed = null;
+        try {
+          const rawLocal = localStorage.getItem(scopeKey);
+          if (rawLocal) localParsed = JSON.parse(rawLocal);
+        } catch (e) {}
+        const localTs = Number(localParsed?.updatedAt || 0);
+        const cloudTs = Number(cloudSettings.updatedAt || 0);
+        if (localParsed && localTs > cloudTs) {
+          window.parent.postMessage({ type: 'QULAS_SAVE_AI_SETTINGS', uid: currentUid, settings: localParsed }, '*');
+        } else {
+          const normalized = this.normalizeAIProviderStore(cloudSettings);
+          try {
+            localStorage.setItem(scopeKey, JSON.stringify(normalized));
+          } catch (e) {}
+        }
+      }
+      this.syncAIProviderBadges();
+      if (typeof this._refreshOpenAISettingsModal === 'function') {
+        this._refreshOpenAISettingsModal();
+      }
+    },
+
+    getEffectiveProviderApiKey(prov, store = null) {
+      const direct = String(prov?.apiKey || '').trim();
+      if (direct) return direct;
+      if (prov?.type === 'gemini_tts') {
+        const st = store || this.getAIProviderStore();
+        const gemText = (st.textProviders || []).find((p) => p.type === 'gemini' || p.id === 'gemini');
+        if (gemText?.apiKey && String(gemText.apiKey).trim()) {
+          return String(gemText.apiKey).trim();
+        }
+      }
+      return '';
+    },
+
+    extractJsonLoose(raw) {
+      if (!raw) return '{}';
+      let text = String(raw).trim();
+      if (text.startsWith('```')) {
+        text = text.replace(/^```(?:json|javascript|js)?\s*/i, '').replace(/\s*```$/, '').trim();
+      }
+      const firstBrace = text.indexOf('{');
+      const lastBrace = text.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        text = text.slice(firstBrace, lastBrace + 1);
+      }
+      return text;
+    },
+
+    async callAIJsonEndpoint(endpoint, body, directFallbackFn) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if ((res.status === 404 || res.status === 405 || !ct.includes('application/json')) && typeof directFallbackFn === 'function') {
+        return await directFallbackFn();
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Permintaan AI gagal.');
+      return data;
+    },
+
+    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider }) {
+      const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
+      const ep = String(provider?.endpointPath || '/chat/completions').trim();
+      const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
+      if (!/^https?:\/\//i.test(fullUrl)) throw new Error('Base URL provider tidak valid.');
+      const model = String(provider?.model || '').trim();
+      if (!model) throw new Error('Nama model provider wajib diisi.');
+      const headers = { 'Content-Type': 'application/json' };
+      const token = String(provider?.apiKey || '').trim();
+      if (token) {
+        const hk = String(provider?.authHeader || 'Authorization').trim() || 'Authorization';
+        const hp = provider?.authPrefix === undefined ? 'Bearer ' : String(provider.authPrefix);
+        headers[hk] = `${hp}${token}`;
+      }
+      let systemInstruction = 'Return STRICT JSON only.';
+      let userPrompt = prompt || '';
+      if (mode === 'test') {
+        systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
+        userPrompt = 'Ping';
+      } else if (mode === 'component') {
+        systemInstruction = 'You are an AQULAS Flow Studio component architect. Return STRICT JSON { "components": [ { "name": "...", "description": "...", "icon": "<svg ...>", "template": "...", "style": "", "state": {}, "ports": [], "script": { "main": "function(data, scope, portId) { return data; }" } } ] }.';
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'flow') {
+        systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      } else if (mode === 'tour_script') {
+        systemInstruction = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
+      }
+      const upstream = await fetch(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: typeof provider?.temperature === 'number' ? provider.temperature : 0.6,
+          ...(provider?.extraBody && typeof provider.extraBody === 'object' ? provider.extraBody : {}),
+        }),
+      });
+      const rawText = await upstream.text();
+      if (!upstream.ok) throw new Error(`Provider error (${upstream.status}): ${rawText.slice(0, 240)}`);
+      const data = JSON.parse(rawText);
+      const content = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.content ?? '';
+      if (mode === 'test') return { ok: true, model, sample: String(content).slice(0, 120) };
+      return JSON.parse(this.extractJsonLoose(typeof content === 'string' ? content : JSON.stringify(content)));
+    },
+
+    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey }) {
+      const key = String(apiKey || '').trim();
+      if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
+      const targetModel = /^gemini-[a-z0-9._-]+$/i.test(String(model || '').trim()) ? String(model).trim() : 'gemini-2.5-flash';
+      let systemText = 'Return STRICT JSON only.';
+      let userText = prompt || '';
+      if (mode === 'test') {
+        systemText = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
+        userText = 'Ping';
+      } else if (mode === 'component') {
+        systemText = 'You are an AQULAS Flow Studio component architect. Return STRICT JSON { "components": [ { "name": "...", "description": "...", "icon": "<svg ...>", "template": "...", "style": "", "state": {}, "ports": [], "script": { "main": "function(data, scope, portId) { return data; }" } } ] }.';
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'flow') {
+        systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      } else if (mode === 'tour_script') {
+        systemText = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
+      }
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemText }] },
+          contents: [{ role: 'user', parts: [{ text: userText }] }],
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Gagal menghubungi Gemini API.');
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      if (mode === 'test') return { ok: true, model: targetModel, sample: String(text).slice(0, 120) };
+      return JSON.parse(this.extractJsonLoose(text));
+    },
+
+    async directCustomTtsCall({ text, voice, language, speed, provider }) {
+      const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
+      const ep = String(provider?.endpointPath || '/audio/speech').trim();
+      const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
+      const headers = { 'Content-Type': 'application/json' };
+      const token = String(provider?.apiKey || '').trim();
+      if (token) {
+        const hk = String(provider?.authHeader || 'Authorization').trim() || 'Authorization';
+        const hp = provider?.authPrefix === undefined ? 'Bearer ' : String(provider.authPrefix);
+        headers[hk] = `${hp}${token}`;
+      }
+      const upstream = await fetch(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          input: String(text || '').slice(0, 1200),
+          ...(provider?.model ? { model: provider.model } : {}),
+          ...(voice ? { voice } : {}),
+          response_format: provider?.responseFormat || 'mp3',
+          ...(typeof speed === 'number' ? { speed } : {}),
+          ...(provider?.extraBody && typeof provider.extraBody === 'object' ? provider.extraBody : {}),
+        }),
+      });
+      if (!upstream.ok) throw new Error(`Provider TTS error (${upstream.status})`);
+      const ct = upstream.headers.get('content-type') || 'audio/mpeg';
+      if (ct.includes('application/json')) {
+        const json = await upstream.json();
+        return { audio: json?.audio || json?.data || json?.audio_base64 || '', mimeType: json?.mimeType || 'audio/mpeg' };
+      }
+      const buf = await upstream.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return { audio: btoa(bin), mimeType: ct.split(';')[0].trim() || 'audio/mpeg' };
     },
 
     getActiveTextProvider() {
@@ -1903,11 +2145,12 @@
 
     openAISettingsModal(initialTab = 'text') {
       document.getElementById('qs-ai-settings-modal')?.remove();
-      const store = JSON.parse(JSON.stringify(this.getAIProviderStore()));
+      let store = JSON.parse(JSON.stringify(this.getAIProviderStore()));
       let activeTab = initialTab === 'tts' ? 'tts' : 'text';
       let editingTextId = store.activeTextProviderId;
       let editingTtsId = store.activeTtsProviderId;
       let secretStatusMap = {};
+      let showApiKey = false;
       let testMessage = '';
       let testKind = 'info'; // info | ok | err
 
@@ -1917,6 +2160,7 @@
       document.body.appendChild(overlay);
 
       const close = () => {
+        this._refreshOpenAISettingsModal = null;
         this.stopAllAudio();
         overlay.remove();
       };
@@ -1924,64 +2168,58 @@
       const makePreset = (kind, preset) => {
         const ts = Date.now().toString(36);
         if (kind === 'text') {
-          if (preset === 'kenari') return { id: `kenari-${ts}`, builtin: false, name: 'Kenari AI', type: 'openai_compat', model: 'kenari-coder', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/chat/completions', secretEnvName: 'KENARI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
-          if (preset === 'openrouter') return { id: `openrouter-${ts}`, builtin: false, name: 'OpenRouter', type: 'openai_compat', model: 'openai/gpt-4o-mini', baseUrl: 'https://openrouter.ai/api/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENROUTER_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
-          if (preset === 'ollama') return { id: `ollama-${ts}`, builtin: false, name: 'Ollama (Lokal Dev)', type: 'openai_compat', model: 'qwen2.5-coder:7b', baseUrl: 'http://127.0.0.1:11434/v1', endpointPath: '/chat/completions', secretEnvName: '', temperature: 0.5, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
-          return { id: `custom-txt-${ts}`, builtin: false, name: 'Custom AI Provider', type: 'openai_compat', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'kenari') return { id: `kenari-${ts}`, builtin: false, name: 'Kenari AI', type: 'openai_compat', model: 'kenari-coder', apiKey: '', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/chat/completions', secretEnvName: 'KENARI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'openrouter') return { id: `openrouter-${ts}`, builtin: false, name: 'OpenRouter', type: 'openai_compat', model: 'openai/gpt-4o-mini', apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENROUTER_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'groq') return { id: `groq-${ts}`, builtin: false, name: 'Groq', type: 'openai_compat', model: 'llama-3.3-70b-versatile', apiKey: '', baseUrl: 'https://api.groq.com/openai/v1', endpointPath: '/chat/completions', secretEnvName: 'GROQ_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'openai') return { id: `openai-${ts}`, builtin: false, name: 'OpenAI', type: 'openai_compat', model: 'gpt-4o-mini', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          if (preset === 'ollama') return { id: `ollama-${ts}`, builtin: false, name: 'Ollama (Lokal Dev)', type: 'openai_compat', model: 'qwen2.5-coder:7b', apiKey: '', baseUrl: 'http://127.0.0.1:11434/v1', endpointPath: '/chat/completions', secretEnvName: '', temperature: 0.5, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+          return { id: `custom-txt-${ts}`, builtin: false, name: 'Custom AI Provider', type: 'openai_compat', model: 'gpt-4o-mini', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
         }
-        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'kenari-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
-        return { id: `custom-tts-${ts}`, builtin: false, name: 'Custom TTS Provider', type: 'openai_tts', model: 'tts-1', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', baseUrl: 'https://api.openai.com/v1', endpointPath: '/audio/speech', secretEnvName: 'OPENAI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'kenari-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://api.kenari.ai/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        return { id: `custom-tts-${ts}`, builtin: false, name: 'Custom TTS Provider', type: 'openai_tts', model: 'tts-1', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/audio/speech', secretEnvName: 'OPENAI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
       };
 
       const esc = (v) => QulasExt.escapeHtml(v == null ? '' : String(v));
 
-      const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{1,40}_(API_KEY|KEY|TOKEN)$/;
-      const looksLikeRawKey = (raw) => {
-        const v = String(raw || '').trim();
-        if (!v) return false;
-        if (/^(sk-|pk-|AIza|gsk_|hf_|ghp_|xai-|kn-|Bearer\s)/i.test(v)) return true;
-        if (v.includes('-') && v.length >= 16) return true;
-        if (v.length >= 32 && !v.includes('_')) return true;
-        return false;
+      const keyStatusBadgeHtml = (provider) => {
+        if (!provider || provider.type === 'browser_tts') {
+          return `<span class="qs-aip-sec-pill qs-aip-sec-none">Tanpa API Key</span>`;
+        }
+        const ownKey = String(provider.apiKey || '').trim();
+        if (ownKey) {
+          return `<span class="qs-aip-sec-pill qs-aip-sec-ok">● API Key Diatur</span>`;
+        }
+        if (provider.type === 'gemini_tts') {
+          const gemText = (store.textProviders || []).find((p) => p.type === 'gemini' || p.id === 'gemini');
+          if (gemText?.apiKey && String(gemText.apiKey).trim()) {
+            return `<span class="qs-aip-sec-pill qs-aip-sec-ok">● Pakai Key Gemini Text</span>`;
+          }
+        }
+        const envKey = String(provider.secretEnvName || (provider.type === 'gemini' || provider.type === 'gemini_tts' ? 'GEMINI_API_KEY' : '')).trim().toUpperCase();
+        if (envKey && secretStatusMap[envKey]) {
+          return `<span class="qs-aip-sec-pill qs-aip-sec-warn">● Fallback Secret Server</span>`;
+        }
+        return `<span class="qs-aip-sec-pill qs-aip-sec-miss">○ API Key Belum Diisi</span>`;
       };
 
-      const secretBadgeHtml = (envName) => {
-        const raw = String(envName || '').trim();
-        if (!raw) return `<span class="qs-aip-sec-pill qs-aip-sec-none">Tanpa Secret (Publik/Lokal)</span>`;
-        if (looksLikeRawKey(raw)) {
-          return `<span class="qs-aip-sec-pill qs-aip-sec-miss">Jangan tempel nilai API key di sini!</span>`;
-        }
-        const clean = raw.toUpperCase();
-        if (!ENV_NAME_RE.test(clean)) {
-          return `<span class="qs-aip-sec-pill qs-aip-sec-warn">Gunakan nama var (mis. KENARI_API_KEY)</span>`;
-        }
-        if (Object.prototype.hasOwnProperty.call(secretStatusMap, clean)) {
-          return secretStatusMap[clean]
-            ? `<span class="qs-aip-sec-pill qs-aip-sec-ok">● Tersedia di server</span>`
-            : `<span class="qs-aip-sec-pill qs-aip-sec-miss">● Belum di-set di server</span>`;
-        }
-        return `<span class="qs-aip-sec-pill qs-aip-sec-none">Mengecek server...</span>`;
+      const apiKeyInputHtml = (provider, placeholderText) => {
+        const val = String(provider?.apiKey || '');
+        return `
+          <div class="qs-aip-grid-2">
+            <label class="qs-aip-field">
+              <span>API Key Provider (Tersimpan per Akun / Tamu)</span>
+              <div class="qs-aip-key-wrap">
+                <input type="${showApiKey ? 'text' : 'password'}" name="apiKey" value="${esc(val)}" placeholder="${esc(placeholderText)}" autocomplete="off" spellcheck="false" />
+                <button type="button" class="qs-aip-eye-btn" data-toggle-key title="${showApiKey ? 'Sembunyikan' : 'Tampilkan'} API Key">${showApiKey ? '🙈' : '👁'}</button>
+              </div>
+            </label>
+            <div class="qs-aip-field">
+              <span>Status API Key</span>
+              <div class="qs-aip-status-slot" id="qs-aip-key-slot">${keyStatusBadgeHtml(provider)}</div>
+            </div>
+          </div>
+        `;
       };
-
-      const envHintHtml = (envName) => {
-        const raw = String(envName || '').trim();
-        if (looksLikeRawKey(raw)) {
-          return `<div class="qs-aip-test-msg qs-aip-test-err">Terdeteksi seperti nilai API key asli. <strong>Hapus dari kolom ini</strong> — isi nama variabel saja (mis. <code>KENARI_API_KEY</code>), lalu simpan nilai aslinya di <strong>.env</strong> server atau <strong>Cloudflare Dashboard → Pages → Settings → Variables &amp; Secrets</strong>.</div>`;
-        }
-        return '';
-      };
-
-      const datalistHtml = `
-        <datalist id="qs-aip-env-datalist">
-          <option value="KENARI_API_KEY"></option>
-          <option value="GEMINI_API_KEY"></option>
-          <option value="OPENROUTER_API_KEY"></option>
-          <option value="OPENAI_API_KEY"></option>
-          <option value="GROQ_API_KEY"></option>
-          <option value="DEEPSEEK_API_KEY"></option>
-          <option value="MISTRAL_API_KEY"></option>
-        </datalist>
-      `;
 
       const readFormIntoProvider = () => {
         const form = overlay.querySelector('#qs-aip-form');
@@ -1991,10 +2229,13 @@
           if (!item) return null;
           item.name = form.querySelector('[name="name"]')?.value.trim() || item.name;
           item.model = form.querySelector('[name="model"]')?.value.trim() || item.model;
+          const keyEl = form.querySelector('[name="apiKey"]');
+          if (keyEl) item.apiKey = keyEl.value.trim();
           if (!item.builtin) {
             item.baseUrl = form.querySelector('[name="baseUrl"]')?.value.trim() || '';
             item.endpointPath = form.querySelector('[name="endpointPath"]')?.value.trim() || '/chat/completions';
-            item.secretEnvName = (form.querySelector('[name="secretEnvName"]')?.value || '').trim().toUpperCase();
+            const envEl = form.querySelector('[name="secretEnvName"]');
+            if (envEl) item.secretEnvName = envEl.value.trim().toUpperCase();
             item.authHeader = form.querySelector('[name="authHeader"]')?.value.trim() || 'Authorization';
             item.authPrefix = form.querySelector('[name="authPrefix"]')?.value ?? 'Bearer ';
             const tempVal = Number(form.querySelector('[name="temperature"]')?.value);
@@ -2009,13 +2250,16 @@
         item.language = form.querySelector('[name="language"]')?.value || 'id-ID';
         if (item.type !== 'browser_tts') {
           item.voice = form.querySelector('[name="voice"]')?.value.trim() || item.voice;
+          const keyEl = form.querySelector('[name="apiKey"]');
+          if (keyEl) item.apiKey = keyEl.value.trim();
         }
         if (item.type === 'openai_tts') {
           item.model = form.querySelector('[name="model"]')?.value.trim() || '';
           item.responseFormat = form.querySelector('[name="responseFormat"]')?.value || 'mp3';
           item.baseUrl = form.querySelector('[name="baseUrl"]')?.value.trim() || '';
           item.endpointPath = form.querySelector('[name="endpointPath"]')?.value.trim() || '/audio/speech';
-          item.secretEnvName = (form.querySelector('[name="secretEnvName"]')?.value || '').trim().toUpperCase();
+          const envEl = form.querySelector('[name="secretEnvName"]');
+          if (envEl) item.secretEnvName = envEl.value.trim().toUpperCase();
           item.authHeader = form.querySelector('[name="authHeader"]')?.value.trim() || 'Authorization';
           item.authPrefix = form.querySelector('[name="authPrefix"]')?.value ?? 'Bearer ';
           item.extraBody = form.querySelector('[name="extraBody"]')?.value || '';
@@ -2036,13 +2280,24 @@
         const isCurrentActive = current.id === activeId;
         const activeTextObj = store.textProviders.find((p) => p.id === store.activeTextProviderId) || store.textProviders[0];
         const activeTtsObj = store.ttsProviders.find((p) => p.id === store.activeTtsProviderId) || store.ttsProviders[0];
+        const activeUser = this.activeUser;
+
+        const ownerBarHtml = activeUser
+          ? `<div class="qs-aip-owner-bar qs-aip-owner-auth">
+               <span>🔒 Akun aktif: <strong>${esc(activeUser.displayName || activeUser.email)}</strong>${activeUser.email ? ` (${esc(activeUser.email)})` : ''} — API Key tersimpan khusus akun ini &amp; tersinkronisasi.</span>
+             </div>`
+          : `<div class="qs-aip-owner-bar qs-aip-owner-guest">
+               <span>👤 Mode Tamu (Belum Login) — API Key disimpan lokal di perangkat ini, terpisah dari akun login.</span>
+               <button type="button" class="qs-btn-xs" id="qs-aip-open-auth">Sign In</button>
+             </div>`;
 
         const listHtml = list.map((p) => {
           const isAct = p.id === activeId;
           const isSel = p.id === current.id;
+          const hasKey = Boolean(String(p.apiKey || '').trim());
           const sub = activeTab === 'text'
-            ? (p.model || p.type)
-            : (p.type === 'browser_tts' ? 'Web Speech Browser' : `${p.voice || '-'} · ${p.language || 'id-ID'}`);
+            ? `${p.model || p.type}${hasKey ? ' · 🔑' : ''}`
+            : (p.type === 'browser_tts' ? 'Web Speech Browser' : `${p.voice || '-'} · ${p.language || 'id-ID'}${hasKey ? ' · 🔑' : ''}`);
           return `
             <button type="button" class="qs-aip-item ${isSel ? 'selected' : ''}" data-id="${esc(p.id)}">
               <div class="qs-aip-item-main">
@@ -2057,6 +2312,8 @@
         let formBodyHtml = '';
         if (activeTab === 'text') {
           if (current.type === 'gemini') {
+            const knownGeminiModels = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'];
+            const isCustomModel = current.model && !knownGeminiModels.includes(current.model);
             formBodyHtml = `
               <div class="qs-aip-grid-2">
                 <label class="qs-aip-field">
@@ -2069,17 +2326,15 @@
                     <option value="gemini-helium" ${current.model === 'gemini-helium' ? 'selected' : ''}>gemini-helium (Cepat &amp; Seimbang — Default)</option>
                     <option value="gemini-3.5-flash-lite" ${current.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Ultra Cepat)</option>
                     <option value="gemini-4-hydrogen" ${current.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Penalaran Tinggi)</option>
+                    <option value="gemini-2.5-flash" ${current.model === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Google AI Studio)</option>
+                    <option value="gemini-2.5-flash-lite" ${current.model === 'gemini-2.5-flash-lite' ? 'selected' : ''}>gemini-2.5-flash-lite (Google AI Studio)</option>
+                    <option value="gemini-2.5-pro" ${current.model === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Google AI Studio)</option>
+                    ${isCustomModel ? `<option value="${esc(current.model)}" selected>${esc(current.model)}</option>` : ''}
                   </select>
                 </label>
               </div>
-              <div class="qs-aip-secret-box">
-                <div>
-                  <div class="qs-aip-secret-title">Server Secret Environment</div>
-                  <code>GEMINI_API_KEY</code>
-                </div>
-                ${secretBadgeHtml('GEMINI_API_KEY')}
-              </div>
-              <p class="qs-aip-note">Provider bawaan AQULAS untuk Generate Component, AI Flow, dan Naskah Tour. Nilai API key disimpan aman di server / Cloudflare Pages Secrets (bukan di browser).</p>
+              ${apiKeyInputHtml(current, 'AIza... (masukkan Gemini API Key Anda)')}
+              <p class="qs-aip-note">Masukkan Gemini API Key milik Anda sendiri dari Google AI Studio. Jika dikosongkan, sistem akan memakai secret bawaan server bila tersedia.</p>
             `;
           } else {
             formBodyHtml = `
@@ -2096,25 +2351,14 @@
               <div class="qs-aip-grid-2">
                 <label class="qs-aip-field">
                   <span>Base URL (HTTPS)</span>
-                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.kenari.ai/v1" />
+                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.openai.com/v1" />
                 </label>
                 <label class="qs-aip-field">
                   <span>Endpoint Path</span>
                   <input type="text" name="endpointPath" value="${esc(current.endpointPath || '/chat/completions')}" placeholder="/chat/completions" />
                 </label>
               </div>
-              <div class="qs-aip-grid-2">
-                <label class="qs-aip-field">
-                  <span>Nama Variabel Secret Server (bukan isi key)</span>
-                  <input type="text" name="secretEnvName" list="qs-aip-env-datalist" value="${esc(current.secretEnvName)}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
-                </label>
-                <div class="qs-aip-field">
-                  <span>Status Secret Server</span>
-                  <div class="qs-aip-status-slot" id="qs-aip-secret-slot">${secretBadgeHtml(current.secretEnvName)}</div>
-                </div>
-              </div>
-              <div id="qs-aip-secret-hint">${envHintHtml(current.secretEnvName)}</div>
-              ${datalistHtml}
+              ${apiKeyInputHtml(current, 'sk-... / gsk_... / API Key Anda')}
               <div class="qs-aip-grid-3">
                 <label class="qs-aip-field">
                   <span>Temperature</span>
@@ -2133,7 +2377,14 @@
                 <span>Extra JSON Body (opsional)</span>
                 <textarea name="extraBody" rows="2" placeholder='{"max_tokens": 2048}'>${esc(typeof current.extraBody === 'string' ? current.extraBody : (current.extraBody ? JSON.stringify(current.extraBody) : ''))}</textarea>
               </label>
-              <p class="qs-aip-note">Mendukung API kompatibel OpenAI (seperti <strong>Kenari AI</strong>, OpenRouter, Groq, Ollama lokal di dev). Masukkan nilai <code>${esc(current.secretEnvName || 'KENARI_API_KEY')}</code> di Server <code>.env</code> atau <strong>Cloudflare Dashboard → Pages → Settings → Variables &amp; Secrets</strong>.</p>
+              <details class="qs-aip-advanced">
+                <summary>Opsional: Fallback Nama Secret Server (.env)</summary>
+                <label class="qs-aip-field">
+                  <span>Nama Variabel Secret Server (jika API Key di atas kosong)</span>
+                  <input type="text" name="secretEnvName" value="${esc(current.secretEnvName || '')}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
+                </label>
+              </details>
+              <p class="qs-aip-note">Mendukung API kompatibel OpenAI (OpenAI, OpenRouter, Groq, Kenari AI, Ollama lokal). API Key diatur langsung di sini per akun atau sesi tamu.</p>
             `;
           }
         } else {
@@ -2168,13 +2419,8 @@
                   <input type="range" name="ttsRate" min="0.7" max="1.6" step="0.1" value="${esc(store.ttsRate || 1)}" />
                 </label>
               </div>
-              <div class="qs-aip-secret-box">
-                <div>
-                  <div class="qs-aip-secret-title">Server Secret Environment</div>
-                  <code>GEMINI_API_KEY</code>
-                </div>
-                ${secretBadgeHtml('GEMINI_API_KEY')}
-              </div>
+              ${apiKeyInputHtml(current, 'AIza... (kosongkan untuk memakai Key Gemini Text / Server)')}
+              <p class="qs-aip-note">Jika API Key dikosongkan, Gemini TTS otomatis memakai API Key dari tab <strong>Text &amp; Code AI (Gemini)</strong> milik akun/tamu ini.</p>
             `;
           } else if (current.type === 'browser_tts') {
             formBodyHtml = `
@@ -2195,7 +2441,7 @@
                 <span>Kecepatan Suara (${Number(store.ttsRate || 1).toFixed(1)}x)</span>
                 <input type="range" name="ttsRate" min="0.7" max="1.6" step="0.1" value="${esc(store.ttsRate || 1)}" />
               </label>
-              <p class="qs-aip-note">Menggunakan Web Speech API bawaan browser — instan, gratis, tanpa server secret.</p>
+              <p class="qs-aip-note">Menggunakan Web Speech API bawaan browser — instan, gratis, tanpa API key.</p>
             `;
           } else {
             formBodyHtml = `
@@ -2212,7 +2458,7 @@
               <div class="qs-aip-grid-2">
                 <label class="qs-aip-field">
                   <span>Base URL (HTTPS)</span>
-                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.kenari.ai/v1" />
+                  <input type="text" name="baseUrl" value="${esc(current.baseUrl)}" placeholder="https://api.openai.com/v1" />
                 </label>
                 <label class="qs-aip-field">
                   <span>Endpoint Path</span>
@@ -2240,18 +2486,7 @@
                   </select>
                 </label>
               </div>
-              <div class="qs-aip-grid-2">
-                <label class="qs-aip-field">
-                  <span>Nama Variabel Secret Server (bukan isi key)</span>
-                  <input type="text" name="secretEnvName" list="qs-aip-env-datalist" value="${esc(current.secretEnvName)}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
-                </label>
-                <div class="qs-aip-field">
-                  <span>Status Secret Server</span>
-                  <div class="qs-aip-status-slot" id="qs-aip-secret-slot">${secretBadgeHtml(current.secretEnvName)}</div>
-                </div>
-              </div>
-              <div id="qs-aip-secret-hint">${envHintHtml(current.secretEnvName)}</div>
-              ${datalistHtml}
+              ${apiKeyInputHtml(current, 'sk-... / API Key TTS Anda')}
               <div class="qs-aip-grid-3">
                 <label class="qs-aip-field">
                   <span>Kecepatan (${Number(store.ttsRate || 1).toFixed(1)}x)</span>
@@ -2270,13 +2505,19 @@
                 <span>Extra JSON Body (opsional)</span>
                 <textarea name="extraBody" rows="2" placeholder='{}'>${esc(typeof current.extraBody === 'string' ? current.extraBody : (current.extraBody ? JSON.stringify(current.extraBody) : ''))}</textarea>
               </label>
-              <p class="qs-aip-note">Mendukung endpoint TTS kompatibel OpenAI (<code>/audio/speech</code>) seperti <strong>Kenari TTS</strong>. Set secret <code>${esc(current.secretEnvName || 'KENARI_API_KEY')}</code> di Server / Cloudflare Pages Secrets.</p>
+              <details class="qs-aip-advanced">
+                <summary>Opsional: Fallback Nama Secret Server (.env)</summary>
+                <label class="qs-aip-field">
+                  <span>Nama Variabel Secret Server (jika API Key di atas kosong)</span>
+                  <input type="text" name="secretEnvName" value="${esc(current.secretEnvName || '')}" placeholder="KENARI_API_KEY" autocomplete="off" spellcheck="false" />
+                </label>
+              </details>
             `;
           }
           formBodyHtml += `
             <label class="qs-aip-check">
               <input type="checkbox" name="autoFallbackTts" ${store.autoFallbackTts ? 'checked' : ''} />
-              <span>Otomatis fallback ke Browser TTS jika provider TTS sedang sibuk / error / secret belum di-set</span>
+              <span>Otomatis fallback ke Browser TTS jika provider TTS sedang sibuk / error / belum ada API key</span>
             </label>
           `;
         }
@@ -2284,8 +2525,10 @@
         const addBarHtml = activeTab === 'text'
           ? `
             <div class="qs-aip-add-row">
-              <button type="button" class="qs-btn-xs" data-add="kenari">+ Kenari</button>
+              <button type="button" class="qs-btn-xs" data-add="openai">+ OpenAI</button>
               <button type="button" class="qs-btn-xs" data-add="openrouter">+ OpenRouter</button>
+              <button type="button" class="qs-btn-xs" data-add="groq">+ Groq</button>
+              <button type="button" class="qs-btn-xs" data-add="kenari">+ Kenari</button>
               <button type="button" class="qs-btn-xs" data-add="custom">+ Custom</button>
             </div>
           `
@@ -2305,7 +2548,7 @@
             <div class="qs-aip-head">
               <div>
                 <h3>AI Provider Manager</h3>
-                <p>Text &amp; Code AI dan TTS AI diatur terpisah — default keduanya memakai Gemini</p>
+                <p>Atur API Key &amp; provider AI sendiri untuk setiap akun atau pengguna tamu langsung dari frontend</p>
               </div>
               <button type="button" class="qs-icon-close" id="qs-aip-close" aria-label="Tutup">✕</button>
             </div>
@@ -2321,6 +2564,8 @@
               </button>
             </div>
 
+            ${ownerBarHtml}
+
             <div class="qs-aip-body">
               <aside class="qs-aip-side">
                 <div class="qs-aip-side-label">${activeTab === 'text' ? 'Daftar Provider Text / Code' : 'Daftar Provider TTS'}</div>
@@ -2334,7 +2579,7 @@
                   <div class="qs-aip-form-head">
                     <div>
                       <div class="qs-aip-form-title">${esc(current.name)}</div>
-                      <div class="qs-aip-form-type">${activeTab === 'text' ? (current.type === 'gemini' ? 'Built-in Server Gemini' : 'OpenAI-Compatible HTTP Proxy') : (current.type === 'gemini_tts' ? 'Built-in Gemini TTS' : (current.type === 'browser_tts' ? 'Web Speech API (Lokal)' : 'OpenAI-Compatible Audio TTS'))}</div>
+                      <div class="qs-aip-form-type">${activeTab === 'text' ? (current.type === 'gemini' ? 'Gemini AI (API Key Pribadi / Fallback Server)' : 'OpenAI-Compatible Provider') : (current.type === 'gemini_tts' ? 'Gemini TTS (API Key Pribadi / Fallback Server)' : (current.type === 'browser_tts' ? 'Web Speech API (Lokal)' : 'OpenAI-Compatible Audio TTS'))}</div>
                     </div>
                     <div class="qs-aip-form-actions-top">
                       ${isCurrentActive
@@ -2366,27 +2611,32 @@
         overlay.querySelector('#qs-aip-cancel').onclick = close;
         overlay.onclick = (e) => { if (e.target === overlay) close(); };
 
-        const secretInp = overlay.querySelector('[name="secretEnvName"]');
-        if (secretInp) {
-          let secTimer = null;
-          secretInp.addEventListener('input', () => {
-            const val = secretInp.value || '';
-            const slot = overlay.querySelector('#qs-aip-secret-slot');
-            const hint = overlay.querySelector('#qs-aip-secret-hint');
-            if (slot) slot.innerHTML = secretBadgeHtml(val);
-            if (hint) hint.innerHTML = envHintHtml(val);
-            const clean = val.trim().toUpperCase();
-            if (secTimer) clearTimeout(secTimer);
-            if (ENV_NAME_RE.test(clean) && !looksLikeRawKey(val)) {
-              secTimer = setTimeout(async () => {
-                const updated = await this.fetchSecretStatuses([clean]);
-                secretStatusMap = { ...secretStatusMap, ...updated };
-                if (slot && document.body.contains(slot)) {
-                  slot.innerHTML = secretBadgeHtml(secretInp.value);
-                }
-              }, 350);
-            }
+        const authSwitchBtn = overlay.querySelector('#qs-aip-open-auth');
+        if (authSwitchBtn) {
+          authSwitchBtn.onclick = () => {
+            close();
+            window.parent.postMessage({ type: 'QULAS_OPEN_AUTH' }, '*');
+          };
+        }
+
+        const keyInp = overlay.querySelector('[name="apiKey"]');
+        if (keyInp) {
+          keyInp.addEventListener('input', () => {
+            const listRef = activeTab === 'text' ? store.textProviders : store.ttsProviders;
+            const cur = listRef.find((p) => p.id === (activeTab === 'text' ? editingTextId : editingTtsId));
+            if (cur) cur.apiKey = keyInp.value.trim();
+            const slot = overlay.querySelector('#qs-aip-key-slot');
+            if (slot && cur) slot.innerHTML = keyStatusBadgeHtml(cur);
           });
+        }
+
+        const toggleKeyBtn = overlay.querySelector('[data-toggle-key]');
+        if (toggleKeyBtn) {
+          toggleKeyBtn.onclick = () => {
+            readFormIntoProvider();
+            showApiKey = !showApiKey;
+            render();
+          };
         }
 
         overlay.querySelectorAll('.qs-aip-tab').forEach((btn) => {
@@ -2421,7 +2671,7 @@
               store.ttsProviders.push(created);
               editingTtsId = created.id;
             }
-            testMessage = `Preset "${created.name}" ditambahkan. Klik Aktifkan & Simpan bila sudah sesuai.`;
+            testMessage = `Preset "${created.name}" ditambahkan. Masukkan API Key, lalu klik Aktifkan & Simpan.`;
             testKind = 'info';
             render();
             if (created.secretEnvName) refreshSecrets();
@@ -2482,26 +2732,22 @@
             testKind = 'info';
             render();
             try {
+              const effectiveKey = this.getEffectiveProviderApiKey(item, store);
               if (item.type === 'gemini') {
-                const res = await fetch('/api/ai/secrets-status');
-                const data = await res.json();
-                const hasKey = Boolean(data?.secrets?.GEMINI_API_KEY || data?.GEMINI_API_KEY);
-                testMessage = hasKey
-                  ? '✓ GEMINI_API_KEY tersedia di server. Siap digunakan.'
-                  : 'GEMINI_API_KEY belum di-set di server / Cloudflare Pages Secrets.';
-                testKind = hasKey ? 'ok' : 'err';
+                const data = await this.callAIJsonEndpoint(
+                  '/api/gemini/generate-component',
+                  { mode: 'test', model: item.model, apiKey: effectiveKey },
+                  () => this.directGeminiTextCall({ mode: 'test', model: item.model, apiKey: effectiveKey })
+                );
+                testMessage = `✓ Terhubung ke ${item.name} (${data.model || item.model}).`;
+                testKind = 'ok';
               } else {
                 const extraBody = this.parseExtraBodySafe(item.extraBody);
-                const res = await fetch('/api/ai/custom-text', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    mode: 'test',
-                    provider: { ...item, extraBody },
-                  }),
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data?.error || 'Koneksi gagal');
+                const data = await this.callAIJsonEndpoint(
+                  '/api/ai/custom-text',
+                  { mode: 'test', provider: { ...item, apiKey: effectiveKey, extraBody } },
+                  () => this.directCustomTextCall({ mode: 'test', provider: { ...item, apiKey: effectiveKey, extraBody } })
+                );
                 testMessage = `✓ Terhubung ke ${item.name} (${data.model || item.model}).`;
                 testKind = 'ok';
               }
@@ -2517,12 +2763,13 @@
             testMessage = `Memutar uji suara via ${item.name}...`;
             testKind = 'info';
             render();
+            const ttsKey = this.getEffectiveProviderApiKey(item, store);
             await this.speakText(sample, item.language || 'id-ID', store.ttsRate || 1, () => {
               testMessage = `Selesai memutar uji suara via ${item.name}.`;
               testKind = 'ok';
               render();
             }, {
-              ttsProviderObj: item,
+              ttsProviderObj: { ...item, apiKey: ttsKey },
               ttsVoice: item.voice || 'Kore',
               ttsLang: item.language || 'id-ID',
               ttsRate: store.ttsRate || 1,
@@ -2532,20 +2779,23 @@
         };
 
         overlay.querySelector('#qs-aip-save').onclick = () => {
-          const item = readFormIntoProvider();
-          if (item && item.secretEnvName && looksLikeRawKey(item.secretEnvName)) {
-            testMessage = 'Jangan simpan nilai API key di kolom Nama Variabel Secret. Isi nama seperti KENARI_API_KEY, lalu simpan nilainya di .env / Cloudflare Pages Secrets.';
-            testKind = 'err';
-            render();
-            return;
-          }
-          this.saveAIProviderStore(store);
+          readFormIntoProvider();
+          this.saveAIProviderStore(store, true);
           const textP = this.getActiveTextProvider();
           const ttsP = this.getActiveTtsProvider();
           this.toast(`Disimpan — Text/Code: ${textP.name} | TTS: ${ttsP.name}`, 'success');
           if (this.tour.isPlaying) this.renderTourPlayerBar();
           close();
         };
+      };
+
+      this._refreshOpenAISettingsModal = () => {
+        if (!document.body.contains(overlay)) return;
+        store = JSON.parse(JSON.stringify(this.getAIProviderStore()));
+        editingTextId = store.activeTextProviderId;
+        editingTtsId = store.activeTtsProviderId;
+        testMessage = '';
+        render();
       };
 
       const refreshSecrets = async () => {
@@ -2619,7 +2869,9 @@
       }
 
       if (!this._ttsCache) this._ttsCache = new Map();
-      const cacheKey = `${ttsProv.id}|${effectiveVoice}|${effectiveLang}|${text}`;
+      const scopeOwner = this.activeUser?.uid || 'guest';
+      const effectiveTtsKey = this.getEffectiveProviderApiKey(ttsProv);
+      const cacheKey = `${scopeOwner}|${ttsProv.id}|${effectiveVoice}|${effectiveLang}|${effectiveTtsKey.slice(-6)}|${text}`;
       const playAudioUrl = (url) => {
         if (mySeq !== this._ttsSeq || this.tour.muted) return;
         const audio = new Audio(url);
@@ -2656,17 +2908,19 @@
         this._activeTtsAbort = controller;
         const isGemini = ttsProv.type === 'gemini_tts' || ttsProv.id === 'gemini-tts';
         let endpoint = '/api/gemini/tts';
-        let body = { text, voice: effectiveVoice, language: effectiveLang };
+        let body = { text, voice: effectiveVoice, language: effectiveLang, apiKey: effectiveTtsKey };
+        let customProvPayload = ttsProv;
         if (!isGemini) {
           endpoint = '/api/ai/custom-tts';
           let extraBody;
           try { extraBody = this.parseExtraBodySafe(ttsProv.extraBody); } catch (e) {}
+          customProvPayload = { ...ttsProv, apiKey: effectiveTtsKey, extraBody };
           body = {
             text,
             voice: effectiveVoice,
             language: effectiveLang,
             speed: effectiveRate,
-            provider: { ...ttsProv, extraBody },
+            provider: customProvPayload,
           };
         }
         const res = await fetch(endpoint, {
@@ -2676,9 +2930,24 @@
           signal: controller.signal,
         });
         if (mySeq !== this._ttsSeq) return;
-        const data = await res.json();
-        if (!res.ok || !data?.audio) {
-          throw new Error(data?.error || `${ttsProv.name} TTS gagal`);
+        let data;
+        const ct = res.headers.get('content-type') || '';
+        if (!isGemini && (res.status === 404 || res.status === 405 || !ct.includes('application/json'))) {
+          data = await this.directCustomTtsCall({
+            text,
+            voice: effectiveVoice,
+            language: effectiveLang,
+            speed: effectiveRate,
+            provider: customProvPayload,
+          });
+        } else {
+          data = await res.json();
+          if (!res.ok || !data?.audio) {
+            throw new Error(data?.error || `${ttsProv.name} TTS gagal`);
+          }
+        }
+        if (!data?.audio) {
+          throw new Error(`${ttsProv.name} TTS gagal`);
         }
         const bin = atob(data.audio);
         const bytes = new Uint8Array(bin.length);
@@ -5801,6 +6070,12 @@ ${safeTpl}
     if (msg.type === 'QULAS_SET_USER') {
       QulasExt.activeUser = msg.user || null;
       QulasExt.syncAuthButton();
+      QulasExt.syncAIProviderBadges();
+      if (typeof QulasExt._refreshOpenAISettingsModal === 'function') {
+        QulasExt._refreshOpenAISettingsModal();
+      }
+    } else if (msg.type === 'QULAS_SET_AI_SETTINGS') {
+      QulasExt.applyCloudAISettings(msg.uid || null, msg.settings || null);
     } else if (msg.type === 'QULAS_LOAD_WORKSPACE') {
       QulasExt.loadFullWorkspace(msg.workspace, msg.source || 'localStorage', Boolean(msg.silent));
     } else if (msg.type === 'QULAS_NOTIFY') {

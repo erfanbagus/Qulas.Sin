@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import {
+  loadUserAISettings,
   loadUserWorkspace,
+  saveUserAISettings,
   saveUserWorkspace,
   syncUserProfile,
   type WorkspacePayload,
@@ -68,6 +70,28 @@ export default function App() {
   const postToQulas = useCallback((payload: Record<string, any>) => {
     iframeRef.current?.contentWindow?.postMessage(payload, '*');
   }, []);
+
+  const syncAISettingsForState = useCallback(
+    async (profile: UserProfile | null) => {
+      if (!qulasReadyRef.current) return;
+      if (!profile) {
+        postToQulas({ type: 'QULAS_SET_AI_SETTINGS', uid: null, settings: null });
+        return;
+      }
+      try {
+        const cloudSettings = await loadUserAISettings(profile.uid);
+        if (userRef.current?.uid !== profile.uid) return;
+        postToQulas({
+          type: 'QULAS_SET_AI_SETTINGS',
+          uid: profile.uid,
+          settings: cloudSettings,
+        });
+      } catch (err) {
+        console.error('Failed to load AI provider settings:', err);
+      }
+    },
+    [postToQulas]
+  );
 
   const loadWorkspaceForState = useCallback(
     async (profile: UserProfile | null, showToast = false) => {
@@ -157,16 +181,18 @@ export default function App() {
         setUser(profile);
         postToQulas({ type: 'QULAS_SET_USER', user: profile });
         void loadWorkspaceForState(profile, false);
+        void syncAISettingsForState(profile);
       } else {
         userRef.current = null;
         setUser(null);
         postToQulas({ type: 'QULAS_SET_USER', user: null });
         void loadWorkspaceForState(null, false);
+        void syncAISettingsForState(null);
       }
       setAuthReady(true);
     });
     return unsub;
-  }, [postToQulas, loadWorkspaceForState]);
+  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState]);
 
   // Listen to messages from Qulas iframe
   useEffect(() => {
@@ -179,6 +205,21 @@ export default function App() {
         postToQulas({ type: 'QULAS_SET_THEME', theme: isDark ? 'dark' : 'light' });
         postToQulas({ type: 'QULAS_SET_USER', user: userRef.current });
         void loadWorkspaceForState(userRef.current, false);
+        void syncAISettingsForState(userRef.current);
+      } else if (msg.type === 'QULAS_SAVE_AI_SETTINGS' && msg.settings) {
+        const activeUser = userRef.current;
+        if (activeUser && (!msg.uid || msg.uid === activeUser.uid)) {
+          try {
+            await saveUserAISettings(activeUser.uid, msg.settings);
+          } catch (err) {
+            console.error('Failed to save AI provider settings to cloud:', err);
+            postToQulas({
+              type: 'QULAS_NOTIFY',
+              kind: 'error',
+              message: 'Pengaturan AI tersimpan lokal, namun gagal sinkron ke Firebase.',
+            });
+          }
+        }
       } else if (msg.type === 'QULAS_THEME_CHANGED') {
         const isDark = msg.theme === 'dark';
         document.documentElement.classList.toggle('dark', isDark);
@@ -248,7 +289,7 @@ export default function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postToQulas, loadWorkspaceForState]);
+  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState]);
 
   const requestExportSnapshot = useCallback((): Promise<QulasExportSnapshot> => {
     return new Promise((resolve, reject) => {

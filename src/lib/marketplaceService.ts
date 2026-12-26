@@ -365,3 +365,39 @@ export async function loadUserWorkspace(
     handleFirestoreError(err, OperationType.GET, path);
   }
 }
+
+const AI_SETTINGS_DOC_ID = 'ai_providers';
+
+export async function saveUserAISettings(
+  uid: string,
+  settings: Record<string, any>
+): Promise<void> {
+  const path = `users/${uid}/workspaces/${AI_SETTINGS_DOC_ID}`;
+  const safeData = cleanForFirestore(settings && typeof settings === 'object' ? settings : {});
+  try {
+    await setDoc(doc(db, 'users', uid, 'workspaces', AI_SETTINGS_DOC_ID), {
+      id: AI_SETTINGS_DOC_ID,
+      ownerId: uid,
+      title: 'AI Provider Settings',
+      version: '2.2',
+      data: safeData,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function loadUserAISettings(
+  uid: string
+): Promise<Record<string, any> | null> {
+  const path = `users/${uid}/workspaces/${AI_SETTINGS_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'workspaces', AI_SETTINGS_DOC_ID));
+    if (!snap.exists()) return null;
+    const raw = snap.data()?.data;
+    return raw && typeof raw === 'object' ? (raw as Record<string, any>) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}

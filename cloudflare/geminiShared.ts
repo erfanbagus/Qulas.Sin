@@ -13,18 +13,30 @@ export const ALLOWED_TEXT_MODELS = new Set([
   'gemini-helium',
   'gemini-3.5-flash-lite',
   'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
 ]);
 
 export const ALLOWED_TTS_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
 
 export function resolveTextModel(raw: unknown): string {
   const name = String(raw || '').trim();
-  return ALLOWED_TEXT_MODELS.has(name) ? name : 'gemini-helium';
+  if (ALLOWED_TEXT_MODELS.has(name)) return name;
+  if (/^gemini-[a-z0-9._-]+$/i.test(name)) return name;
+  return 'gemini-helium';
 }
 
 export function resolveTtsVoice(raw: unknown): string {
   const voice = String(raw || '').trim();
   return ALLOWED_TTS_VOICES.has(voice) ? voice : 'Kore';
+}
+
+export function resolveGeminiApiKey(userApiKey: unknown, envApiKey: unknown): string {
+  const userKey = String(userApiKey || '').trim();
+  if (userKey) return userKey;
+  return String(envApiKey || '').trim();
 }
 
 export function createGeminiClients(apiKey: string) {
@@ -39,6 +51,112 @@ export function createGeminiClients(apiKey: string) {
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
   return { ai, audioAi };
+}
+
+export async function runGeminiJsonInteraction(
+  apiKey: string,
+  opts: {
+    model: string;
+    systemInstruction: string;
+    input: string;
+    thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
+  }
+): Promise<any> {
+  const { ai } = createGeminiClients(apiKey);
+  const model = resolveTextModel(opts.model);
+
+  try {
+    const interaction = await ai.interactions.create({
+      model,
+      system_instruction: opts.systemInstruction,
+      input: opts.input,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+      },
+      generation_config: {
+        thinking_level: opts.thinkingLevel || 'low',
+      },
+      store: false,
+    });
+    const raw = extractJsonText(interaction.output_text);
+    return JSON.parse(raw);
+  } catch (interactionErr) {
+    // Fallback to standard models.generateContent for public Google AI Studio keys/models
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: opts.input,
+        config: {
+          systemInstruction: opts.systemInstruction,
+          responseMimeType: 'application/json',
+        },
+      });
+      const raw = extractJsonText(response.text);
+      return JSON.parse(raw);
+    } catch {
+      throw interactionErr;
+    }
+  }
+}
+
+export async function runGeminiTtsInteraction(
+  apiKey: string,
+  opts: {
+    text: string;
+    voice?: string;
+    language?: string;
+    style?: string;
+  }
+): Promise<{ audio: string; mimeType: string; voice: string; model: string }> {
+  const clippedText = String(opts.text || '').trim().slice(0, 1200);
+  const voice = resolveTtsVoice(opts.voice);
+  const rawLang = String(opts.language || 'id-ID').trim();
+  const language = rawLang.startsWith('en') ? 'en-US' : 'id-ID';
+  const style =
+    String(opts.style || '').trim() ||
+    (language === 'id-ID'
+      ? 'Ramah, jelas, antusias, seperti instruktur panduan aplikasi'
+      : 'Friendly, clear, articulate product guide');
+
+  const { audioAi } = createGeminiClients(apiKey);
+  const interaction = await audioAi.interactions.create({
+    model: 'gemini-3.8-flash-lite-tts',
+    input: [
+      {
+        type: 'text',
+        text: clippedText,
+        annotations: [
+          {
+            type: 'speech_metadata',
+            style,
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [
+        {
+          language,
+          voice,
+        },
+      ],
+    },
+    store: false,
+  });
+
+  const audio = interaction.output_audio;
+  if (!audio?.data) {
+    throw new Error('Respons audio Gemini kosong.');
+  }
+
+  return {
+    audio: audio.data,
+    mimeType: audio.mime_type || 'audio/wav',
+    voice,
+    model: 'gemini-3.8-flash-lite-tts',
+  };
 }
 
 export function jsonResponse(data: unknown, status = 200): Response {
