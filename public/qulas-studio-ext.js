@@ -10,6 +10,21 @@
 (function () {
   'use strict';
 
+  // Ensure safe component container resolver always exists even if qulas.html is cached/older
+  if (typeof window.__qsResolveCmp !== 'function') {
+    window.__qsResolveCmp = function (el, scopeObj, ctx) {
+      try {
+        if (el && typeof el.closest === 'function') {
+          const found = el.closest('.cmp-ctr');
+          if (found) return found;
+        }
+      } catch (e) {}
+      if (scopeObj && scopeObj.element) return scopeObj.element;
+      if (ctx && ctx.element) return ctx.element;
+      return null;
+    };
+  }
+
   const QulasExt = {
     version: '2.0',
     activeUser: null,
@@ -2387,10 +2402,13 @@
       const scriptStr = {};
       if (src.script && typeof src.script === 'object') {
         Object.keys(src.script).forEach((k) => {
-          const rawFn = typeof src.script[k] === 'function' ? src.script[k].toString() : String(src.script[k]);
-          scriptStr[k] = typeof window.__qsSanitizeCompScript === 'function'
-            ? window.__qsSanitizeCompScript(rawFn)
-            : rawFn;
+          let rawFn = typeof src.script[k] === 'function' ? src.script[k].toString() : String(src.script[k]);
+          // Keep persisted scripts portable (never save private helper names into Firebase/IndexedDB)
+          rawFn = rawFn.replace(
+            /window\.__qsResolveCmp\(\s*([^,]+?)\s*,\s*\(function\(\)\{try\{return scope\}catch\(_\)\{return null\}\}\)\(\)\s*,\s*this\s*\)/g,
+            (_, recv) => (recv.trim() === 'this' ? 'this.element' : `${recv.trim()}.closest('.cmp-ctr')`)
+          );
+          scriptStr[k] = rawFn;
         });
       }
       if (!scriptStr.main) scriptStr.main = 'function(data, scope, portId) { return data; }';
