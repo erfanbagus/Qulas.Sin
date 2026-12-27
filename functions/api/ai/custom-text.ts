@@ -1,5 +1,6 @@
 import {
   buildComponentUpdateUserPrompt,
+  buildTourChoreographyUserPrompt,
   buildTourPromptAddendum,
   COMPONENT_SYSTEM_INSTRUCTION,
   COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
@@ -9,6 +10,7 @@ import {
   jsonResponse,
   type PagesContext,
   readJsonBody,
+  TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
 } from '../../../cloudflare/geminiShared';
 import { proxyCustomTextCompletion, proxyCustomTextStream } from '../../../cloudflare/customProvider';
 
@@ -21,7 +23,7 @@ export const onRequestPost = async (context: PagesContext) => {
     const provider = body?.provider || {};
     const wantsStream = Boolean(body?.stream) && mode !== 'test';
 
-    if (!prompt && mode !== 'test') {
+    if (!prompt && mode !== 'test' && mode !== 'tour_choreography') {
       return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
     }
 
@@ -58,6 +60,15 @@ export const onRequestPost = async (context: PagesContext) => {
     } else if (mode === 'tour_script') {
       systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
       userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${body?.componentName || ''}\nDescription: ${body?.description || ''}\nRecorded actions:\n${JSON.stringify(body?.steps || [], null, 2)}`;
+    } else if (mode === 'tour_choreography') {
+      systemInstruction = TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION;
+      userPrompt = buildTourChoreographyUserPrompt({
+        kind: body?.kind === 'flow' ? 'flow' : 'component',
+        language,
+        userRequest: prompt || String(body?.userRequest || ''),
+        generatedSummary: body?.generatedSummary || {},
+        palette: Array.isArray(body?.palette) ? body.palette.slice(0, 60) : [],
+      });
     }
 
     if (wantsStream) {

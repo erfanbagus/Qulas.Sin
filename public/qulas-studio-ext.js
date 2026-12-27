@@ -1746,6 +1746,7 @@
         lastResultMode: null,
         lastResultSummary: '',
         lastTour: null,
+        lastGeneratedComponents: [],
       };
 
       const isStreamPrefOn = () => {
@@ -1887,14 +1888,45 @@
       };
 
       QulasExt.playLastAITour = () => {
-        const tour = QulasExt.aiStreamState.lastTour;
+        const st = QulasExt.aiStreamState;
+        const tour = st.lastTour;
         if (!tour || !Array.isArray(tour.steps) || tour.steps.length === 0) {
           QulasExt.toast('Belum ada tour otomatis pada hasil terakhir.', 'info');
           return;
         }
+        // Auto-register freshly generated staging components so add_node can spawn them live in the tour
+        const comps = Array.isArray(st.lastGeneratedComponents) ? st.lastGeneratedComponents : [];
+        const idAliasMap = {};
+        comps.forEach((c) => {
+          if (!c) return;
+          const allExisting = [];
+          (mip4U.components || []).forEach((g) => (g.data || []).forEach((item) => allExisting.push(item)));
+          const match = allExisting.find((item) => (c.id && item.id === c.id) || (c.name && String(item.name || '').toLowerCase() === String(c.name).toLowerCase()));
+          if (match) {
+            if (c.id) idAliasMap[String(c.id).toLowerCase()] = match.id;
+            if (c.name) idAliasMap[String(c.name).toLowerCase()] = match.id;
+          } else {
+            const reg = QulasExt.registerSerializedComponent(c, 'AI Components');
+            if (reg) {
+              if (c.id) idAliasMap[String(c.id).toLowerCase()] = reg.id;
+              if (c.name) idAliasMap[String(c.name).toLowerCase()] = reg.id;
+              idAliasMap[String(reg.name || '').toLowerCase()] = reg.id;
+            }
+          }
+        });
+        const runnableTour = {
+          ...tour,
+          steps: tour.steps.map((s) => {
+            if (s.action === 'add_node' && s.componentId) {
+              const mapped = idAliasMap[String(s.componentId).toLowerCase()];
+              if (mapped) return { ...s, componentId: mapped };
+            }
+            return s;
+          }),
+        };
         const modal = document.getElementById('qs-ai-studio-modal');
         if (modal) modal.classList.add('hidden');
-        QulasExt.playTour(tour);
+        QulasExt.playTour(runnableTour);
       };
 
       QulasExt.openAIStudio = (mode = 'component') => {
@@ -2060,6 +2092,7 @@
         st.lastResultMode = QulasExt.aiMode;
         st.lastResultSummary = '';
         st.lastTour = null;
+        st.lastGeneratedComponents = [];
         st.view = useStream ? 'stream' : 'log';
 
         st.timerId = setInterval(() => {
@@ -2283,21 +2316,25 @@
           } else if (QulasExt.aiMode === 'component') {
             const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
+            // Phase 1: Always focus 100% on designing & coding the best component first (includeTour: false)
             const body = isGemini
-              ? { prompt, language, model: textProv.model, apiKey, stream: useStream, includeTour }
-              : { mode: 'component', prompt, language, stream: useStream, includeTour, provider: { ...customProvPayload, apiKey } };
+              ? { prompt, language, model: textProv.model, apiKey, stream: useStream, includeTour: false }
+              : { mode: 'component', prompt, language, stream: useStream, includeTour: false, provider: { ...customProvPayload, apiKey } };
 
+            if (includeTour) {
+              QulasExt.appendAIStreamLog('[Fase 1/2] Membuat komponen terlebih dahulu sebelum menyusun koreografi Tour...', 'info');
+            }
             if (useStream) {
               data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextStream({ mode: 'component', prompt, language, includeTour, model: textProv.model, apiKey }, streamCallbacks)
-                  : QulasExt.directCustomTextStream({ mode: 'component', prompt, language, includeTour, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+                  ? QulasExt.directGeminiTextStream({ mode: 'component', prompt, language, includeTour: false, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'component', prompt, language, includeTour: false, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
               ));
             } else {
               data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, includeTour, model: textProv.model, apiKey })
-                  : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, includeTour, provider: { ...customProvPayload, apiKey } })
+                  ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, includeTour: false, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, includeTour: false, provider: { ...customProvPayload, apiKey } })
               ));
               st.rawText = JSON.stringify(data, null, 2);
               st.chars = st.rawText.length;
@@ -2306,6 +2343,7 @@
 
             const comps = Array.isArray(data.components) ? data.components : [data];
             comps.forEach((c) => {
+              if (!c.id) c.id = mip.createUUID();
               if (c.icon) c.icon = QulasExt.normalizeSvgTo24(c.icon).svg;
               if (Array.isArray(c.ports)) {
                 let inSeq = 0;
@@ -2327,23 +2365,56 @@
               QulasExt.ensureStagingKey(c);
               c._rev = 1;
             });
-            if (includeTour && data.tour && Array.isArray(data.tour.steps) && data.tour.steps.length > 0 && comps[0] && !comps[0].tour) {
-              comps[0].tour = data.tour;
-            }
-            const generatedTour = includeTour
-              ? (comps.find((c) => c.tour && Array.isArray(c.tour.steps) && c.tour.steps.length > 0)?.tour || (data.tour && Array.isArray(data.tour.steps) && data.tour.steps.length > 0 ? data.tour : null))
-              : null;
-            st.lastTour = generatedTour;
 
+            // Save Phase 1 result immediately so a Phase 2 error/cancel never loses generated components
             state.stagingList = [...state.stagingList, ...comps];
             if (data.example) {
               if (!state.stagedExamples) state.stagedExamples = [];
               state.stagedExamples.push(data.example);
             }
+            st.lastGeneratedComponents = comps;
             const compNames = comps.map((c) => c.name || 'Component');
+            QulasExt.appendAIStreamLog(`✓ Fase 1 selesai: ${comps.length} komponen siap (${compNames.join(', ')}).`, 'success');
+
+            // Phase 2: Observe the actually generated component(s) and generate runnable interactive Tour choreography
+            let generatedTour = null;
+            if (includeTour && !abortCtrl.signal.aborted) {
+              QulasExt.appendAIStreamLog('[Fase 2/2] Mengamati struktur, port (I1/O1), tombol & skrip komponen untuk membuat Tour lengkap...', 'info');
+              btn.textContent = useStream ? 'Menyusun Tour...' : 'Membuat Tour...';
+              st.rawText += '\n\n--- [FASE 2/2: KOREOGRAFI TOUR INTERAKTIF] ---\n';
+              QulasExt.renderAIStreamPanel();
+              try {
+                const palette = QulasExt.collectTourPalette();
+                generatedTour = await QulasExt.generateTourChoreography({
+                  kind: 'component',
+                  prompt,
+                  language,
+                  generatedData: comps,
+                  palette,
+                  textProv,
+                  customProvPayload,
+                  useStream,
+                  streamCallbacks,
+                });
+                if (generatedTour && Array.isArray(generatedTour.steps) && generatedTour.steps.length > 0 && comps[0]) {
+                  comps[0].tour = generatedTour;
+                  const sIdx = state.stagingList.findIndex((item) => item._qsKey && item._qsKey === comps[0]._qsKey);
+                  if (sIdx >= 0) state.stagingList[sIdx].tour = generatedTour;
+                  QulasExt.appendAIStreamLog(`✓ Fase 2 selesai: ${generatedTour.steps.length} langkah Tour interaktif siap diputar!`, 'success');
+                } else {
+                  generatedTour = null;
+                  QulasExt.appendAIStreamLog('⚠ Fase 2 tidak menghasilkan langkah Tour valid; komponen tetap tersimpan.', 'warn');
+                }
+              } catch (tourErr) {
+                if (tourErr?.name === 'AbortError') throw tourErr;
+                QulasExt.appendAIStreamLog(`⚠ Fase 2 Tour gagal (${tourErr?.message || 'error'}); komponen Fase 1 tetap aman tersimpan.`, 'warn');
+              }
+            }
+            st.lastTour = generatedTour;
+
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'component';
-            st.lastResultSummary = `${comps.length} komponen siap ditinjau${generatedTour ? ' + Tour otomatis siap' : ''} (${provLabel}).`;
+            st.lastResultSummary = `${comps.length} komponen siap ditinjau${generatedTour ? ` + Tour ${generatedTour.steps.length} langkah` : ''} (${provLabel}).`;
             st.running = false;
             QulasExt.appendAIStreamLog(`✓ Selesai! ${comps.length} komponen masuk ke Staging List${generatedTour ? ` (${generatedTour.steps.length} langkah tour siap diputar)` : ''}.`, 'success');
             QulasExt.toast(`${comps.length} komponen berhasil dibuat${generatedTour ? ' + Tour!' : ''}`, 'success');
@@ -2352,7 +2423,7 @@
               targetNames: compNames,
               targetKeys: comps.map((c) => c._qsKey || ''),
               status: 'success',
-              summary: `${comps.length} komponen dibuat: ${compNames.join(', ')}${generatedTour ? ' (+Tour)' : ''}`,
+              summary: `${comps.length} komponen dibuat: ${compNames.join(', ')}${generatedTour ? ` (+Tour ${generatedTour.steps.length} langkah)` : ''}`,
               chars: st.chars,
               elapsedMs: st.elapsedMs,
             });
@@ -2380,42 +2451,89 @@
 
             const endpoint = isGemini ? '/api/gemini/generate-flow' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
+            // Phase 1: Focus 100% on designing & wiring the best flow first (includeTour: false)
             const body = isGemini
-              ? { prompt, palette, language, model: textProv.model, apiKey, stream: useStream, includeTour }
-              : { mode: 'flow', prompt, palette, language, stream: useStream, includeTour, provider: { ...customProvPayload, apiKey } };
+              ? { prompt, palette, language, model: textProv.model, apiKey, stream: useStream, includeTour: false }
+              : { mode: 'flow', prompt, palette, language, stream: useStream, includeTour: false, provider: { ...customProvPayload, apiKey } };
 
+            if (includeTour) {
+              QulasExt.appendAIStreamLog('[Fase 1/2] Membangun flow terlebih dahulu sebelum menyusun koreografi Tour...', 'info');
+            }
             if (useStream) {
               data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextStream({ mode: 'flow', prompt, palette, language, includeTour, model: textProv.model, apiKey }, streamCallbacks)
-                  : QulasExt.directCustomTextStream({ mode: 'flow', prompt, palette, language, includeTour, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+                  ? QulasExt.directGeminiTextStream({ mode: 'flow', prompt, palette, language, includeTour: false, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'flow', prompt, palette, language, includeTour: false, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
               ));
             } else {
               data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, includeTour, model: textProv.model, apiKey })
-                  : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, includeTour, provider: { ...customProvPayload, apiKey } })
+                  ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, includeTour: false, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, includeTour: false, provider: { ...customProvPayload, apiKey } })
               ));
               st.rawText = JSON.stringify(data, null, 2);
               st.chars = st.rawText.length;
               st.chunks = 1;
             }
 
-            const flowTour = QulasExt.applyGeneratedFlow(data, language, includeTour);
-            st.lastTour = includeTour ? flowTour : null;
+            // Apply Phase 1 flow to canvas first so Phase 2 observes the actual mounted nodes/ports/connections
+            QulasExt.applyGeneratedFlow(data, language, false);
+            const activeTabObj = (mip4U.data || [])[mip4U.data.length - 1];
             const nodeCnt = (data.nodes || []).length;
             const connCnt = (data.connections || []).length;
+            QulasExt.appendAIStreamLog(`✓ Fase 1 selesai: Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi) terpasang di kanvas.`, 'success');
+
+            let flowTour = null;
+            if (includeTour && !abortCtrl.signal.aborted) {
+              QulasExt.appendAIStreamLog('[Fase 2/2] Mengamati node, koneksi & port di kanvas untuk membuat koreografi Tour lengkap...', 'info');
+              btn.textContent = useStream ? 'Menyusun Tour...' : 'Membuat Tour...';
+              st.rawText += '\n\n--- [FASE 2/2: KOREOGRAFI TOUR FLOW] ---\n';
+              QulasExt.renderAIStreamPanel();
+              try {
+                const tourPalette = QulasExt.collectTourPalette();
+                flowTour = await QulasExt.generateTourChoreography({
+                  kind: 'flow',
+                  prompt,
+                  language,
+                  generatedData: {
+                    title: data.title || activeTabObj?.title || 'AI Flow',
+                    description: data.description || '',
+                    customComponents: Array.isArray(data.customComponents) ? data.customComponents : [],
+                    nodes: activeTabObj?.fill?.data || data.nodes || [],
+                    connections: activeTabObj?.fill?.connections || data.connections || [],
+                  },
+                  palette: tourPalette,
+                  textProv,
+                  customProvPayload,
+                  useStream,
+                  streamCallbacks,
+                });
+                if (flowTour && Array.isArray(flowTour.steps) && flowTour.steps.length > 0 && activeTabObj) {
+                  activeTabObj.tour = flowTour;
+                  if (QulasExt.scheduleAutoSave) QulasExt.scheduleAutoSave();
+                  QulasExt.appendAIStreamLog(`✓ Fase 2 selesai: ${flowTour.steps.length} langkah Tour interaktif siap diputar!`, 'success');
+                } else {
+                  flowTour = null;
+                  QulasExt.appendAIStreamLog('⚠ Fase 2 tidak menghasilkan langkah Tour valid; flow tetap terpasang.', 'warn');
+                }
+              } catch (tourErr) {
+                if (tourErr?.name === 'AbortError') throw tourErr;
+                QulasExt.appendAIStreamLog(`⚠ Fase 2 Tour gagal (${tourErr?.message || 'error'}); flow Fase 1 tetap aman terpasang.`, 'warn');
+              }
+            }
+            st.lastTour = flowTour;
+
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'flow';
-            st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" dipasang di kanvas${flowTour ? ` (${flowTour.steps.length} langkah tour siap)` : ''}.`;
+            st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" dipasang di kanvas${flowTour ? ` (+Tour ${flowTour.steps.length} langkah)` : ''}.`;
             st.running = false;
-            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi${flowTour ? `, ${flowTour.steps.length} langkah tour` : ''}) dipasang ke kanvas.`, 'success');
+            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi${flowTour ? `, ${flowTour.steps.length} langkah tour` : ''}) siap digunakan.`, 'success');
             QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat${flowTour ? ' + Tour!' : ''}`, 'success');
             QulasExt.appendAIPromptLog({
               ...logMeta,
               targetNames: data.title ? [data.title] : [],
               status: 'success',
-              summary: `Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi)${flowTour ? ' (+Tour)' : ''}`,
+              summary: `Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi)${flowTour ? ` (+Tour ${flowTour.steps.length} langkah)` : ''}`,
               chars: st.chars,
               elapsedMs: st.elapsedMs,
             });
@@ -3174,7 +3292,7 @@
       return doneData;
     },
 
-    async directCustomTextStream({ mode, prompt, language, palette, provider, components, preserveStructure, includeTour = true }, opts = {}) {
+    async directCustomTextStream({ mode, prompt, language, palette, provider, components, preserveStructure, includeTour = true, kind, generatedSummary }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
@@ -3200,6 +3318,9 @@
       } else if (mode === 'flow') {
         systemInstruction = this.getFlowSystemInstruction();
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      } else if (mode === 'tour_choreography') {
+        systemInstruction = this.getTourChoreographySystemInstruction();
+        userPrompt = this.buildTourChoreographyPrompt({ kind, language, userRequest: prompt, generatedSummary, palette });
       }
       if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung ${model}...` });
       const upstream = await fetch(fullUrl, {
@@ -3262,7 +3383,7 @@
       return JSON.parse(this.extractJsonLoose(fullText));
     },
 
-    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey, components, preserveStructure, includeTour = true }, opts = {}) {
+    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey, components, preserveStructure, includeTour = true, kind, generatedSummary }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
@@ -3278,6 +3399,9 @@
       } else if (mode === 'flow') {
         systemText = this.getFlowSystemInstruction();
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      } else if (mode === 'tour_choreography') {
+        systemText = this.getTourChoreographySystemInstruction();
+        userText = this.buildTourChoreographyPrompt({ kind, language, userRequest: prompt, generatedSummary, palette });
       }
       if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung Gemini (${targetModel})...` });
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {
@@ -3341,7 +3465,7 @@
       return data;
     },
 
-    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider, components, preserveStructure, includeTour = true }) {
+    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider, components, preserveStructure, includeTour = true, kind, generatedSummary }) {
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
       const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
@@ -3372,6 +3496,9 @@
       } else if (mode === 'tour_script') {
         systemInstruction = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
+      } else if (mode === 'tour_choreography') {
+        systemInstruction = this.getTourChoreographySystemInstruction();
+        userPrompt = this.buildTourChoreographyPrompt({ kind, language, userRequest: prompt, generatedSummary, palette });
       }
       const upstream = await fetch(fullUrl, {
         method: 'POST',
@@ -3394,7 +3521,7 @@
       return JSON.parse(this.extractJsonLoose(typeof content === 'string' ? content : JSON.stringify(content)));
     },
 
-    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey, components, preserveStructure, includeTour = true }) {
+    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey, components, preserveStructure, includeTour = true, kind, generatedSummary }) {
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
       const targetModel = /^gemini-[a-z0-9._-]+$/i.test(String(model || '').trim()) ? String(model).trim() : 'gemini-2.5-flash';
@@ -3415,6 +3542,9 @@
       } else if (mode === 'tour_script') {
         systemText = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
+      } else if (mode === 'tour_choreography') {
+        systemText = this.getTourChoreographySystemInstruction();
+        userText = this.buildTourChoreographyPrompt({ kind, language, userRequest: prompt, generatedSummary, palette });
       }
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST',
@@ -3456,6 +3586,241 @@ Include 3-5 concise steps covering: (1) purpose of the component, (2) exact role
 You MUST generate 3-6 rich, natural "tourSteps" explaining the flow end-to-end, referencing exact nodeIds AND port badge labels (e.g. "sambungkan O1 ke I1") so the user understands how data flows across every node and how to test/configure each component (including any settings modal).`;
     },
 
+    collectTourPalette() {
+      const dummyMip = { theme: mip4U.theme || { set: 'sky' }, createUUID: () => 't', emit: () => {}, global: {} };
+      const all = [];
+      (mip4U.components || []).forEach((grp) => {
+        (grp.data || []).forEach((c) => {
+          let cfg = c.savedConfig;
+          if (!cfg && typeof c.init === 'function') {
+            try { cfg = c.init(dummyMip); } catch (e) {}
+          }
+          all.push({
+            id: c.id,
+            name: c.name,
+            ports: (cfg?.ports || []).map((p, i) => ({
+              portId: p.portId || `port-${i}`,
+              type: p.type === 'out' ? 'out' : 'in',
+              ...(p.label ? { label: p.label } : {}),
+            })),
+            stateKeys: cfg?.state && typeof cfg.state === 'object' ? Object.keys(cfg.state) : [],
+          });
+        });
+      });
+      // Prioritize essential helper components (debug/button/text/input/display) first
+      const score = (c) => {
+        const key = `${c.id || ''} ${c.name || ''}`.toLowerCase();
+        if (key.includes('debug')) return 0;
+        if (key.includes('button') || key.includes('trigger')) return 1;
+        if (key.includes('text') || key.includes('input') || key.includes('inject')) return 2;
+        if (key.includes('display') || key.includes('output') || key.includes('log') || key.includes('card')) return 3;
+        return 4;
+      };
+      all.sort((a, b) => score(a) - score(b));
+      return all.slice(0, 50);
+    },
+
+    summarizeComponentForTour(c) {
+      const src = c?.savedConfig || c || {};
+      const ports = (Array.isArray(src.ports) ? src.ports : []).map((p, i) => {
+        const pType = p.type === 'out' ? 'out' : 'in';
+        return {
+          portId: p.portId || `port-${i}`,
+          type: pType,
+          label: p.label || (pType === 'out' ? `O${i + 1}` : `I${i + 1}`),
+          ...(p.description ? { description: p.description } : {}),
+        };
+      });
+      const buttons = [];
+      const inputs = [];
+      const displays = [];
+      const tpl = String(src.template || '');
+      if (tpl && typeof DOMParser !== 'undefined') {
+        try {
+          const doc = new DOMParser().parseFromString(`<div>${tpl}</div>`, 'text/html');
+          doc.querySelectorAll('button, [role="button"], .btn').forEach((el) => {
+            if (buttons.length >= 24) return;
+            const txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+            const title = (el.getAttribute('title') || el.getAttribute('aria-label') || '').trim().slice(0, 40);
+            const oc = el.getAttribute('onclick') || '';
+            const mMatch = oc.match(/\.([A-Za-z_$][\w$]*)\s*\(/);
+            buttons.push({
+              ...(el.id ? { selector: `#${el.id}` } : {}),
+              ...(txt ? { text: txt } : {}),
+              ...(title ? { title } : {}),
+              ...(mMatch ? { method: mMatch[1] } : {}),
+            });
+          });
+          doc.querySelectorAll('input, textarea, select').forEach((el) => {
+            if (inputs.length >= 12) return;
+            inputs.push({
+              tag: el.tagName.toLowerCase(),
+              ...(el.id ? { selector: `#${el.id}` } : {}),
+              ...(el.getAttribute('type') ? { type: el.getAttribute('type') } : {}),
+              ...(el.getAttribute('placeholder') ? { placeholder: el.getAttribute('placeholder').slice(0, 40) } : {}),
+            });
+          });
+          doc.querySelectorAll('[id]').forEach((el) => {
+            if (displays.length >= 12) return;
+            if (/button|input|textarea|select/i.test(el.tagName)) return;
+            const txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+            displays.push({ selector: `#${el.id}`, ...(txt ? { sample: txt } : {}) });
+          });
+        } catch (e) {}
+      }
+      const scriptObj = src.script && typeof src.script === 'object' ? src.script : {};
+      return {
+        id: c.id || '',
+        name: c.name || 'Component',
+        description: c.description || '',
+        ports,
+        state: src.state && typeof src.state === 'object' ? src.state : {},
+        scriptMethods: Object.keys(scriptObj),
+        hasSettingsModal: /openSettings|openNodeModal/.test(Object.keys(scriptObj).join(' ') + ' ' + tpl),
+        interactiveControls: { buttons, inputs, displays },
+      };
+    },
+
+    buildTourObservationSummary(kind, generatedData) {
+      if (kind === 'flow') {
+        const compLookup = {};
+        (mip4U.components || []).forEach((g) => (g.data || []).forEach((c) => { compLookup[c.id] = c; }));
+        const customSummaries = (Array.isArray(generatedData?.customComponents) ? generatedData.customComponents : [])
+          .slice(0, 12)
+          .map((cc) => this.summarizeComponentForTour(cc));
+        const nodes = (Array.isArray(generatedData?.nodes) ? generatedData.nodes : []).slice(0, 24).map((n) => {
+          const cmp = compLookup[n.type];
+          return {
+            id: n.id,
+            componentId: n.type,
+            name: cmp?.name || n.type,
+            position: n.position || { x: 0, y: 0 },
+            state: n.state || {},
+          };
+        });
+        const connections = (Array.isArray(generatedData?.connections) ? generatedData.connections : []).slice(0, 40).map((cn) => ({
+          source: cn.source,
+          target: cn.target,
+        }));
+        return {
+          title: generatedData?.title || 'AI Flow',
+          description: generatedData?.description || '',
+          customComponents: customSummaries,
+          nodes,
+          connections,
+        };
+      }
+      const list = Array.isArray(generatedData) ? generatedData : [generatedData];
+      return {
+        components: list.slice(0, 6).map((c) => this.summarizeComponentForTour(c)),
+      };
+    },
+
+    getTourChoreographySystemInstruction() {
+      return `You are the Senior Tour Director & Interactive Choreographer for 'AQULAS' (Qulas Flow Studio), a visual flow-based low-code engine.
+Observe the ALREADY-GENERATED component/flow carefully (exact ids, portIds, I1/O1 labels, exact button texts/selectors, state, scriptMethods) and produce a COMPLETE, RUNNABLE, ANIMATED step-by-step interactive Tour!
+Return STRICT JSON ONLY starting with { and ending with }. Do NOT use Markdown fences.
+Schema:
+{ "title": "...", "language": "id-ID", "description": "...", "steps": [ { "action": "...", "nodeRef": "...", "title": "...", "narration": "..." } ] }
+Supported actions:
+- add_node: { nodeRef, componentId, x, y, initialValue?, initialChecked? }
+- connect: { sourceRef, sourcePort, targetRef, targetPort } (exact portId OR badge label like O1/I1)
+- set_value: { nodeRef, value, selector?, resultRef? }
+- click_node: { nodeRef, buttonText?, selector?, payload?, portId?, resultRef? }
+- execute: { nodeRef, payload?, portId?, resultRef? }
+- spotlight: { nodeRef, resultRef? }
+- disconnect: { sourceRef, sourcePort, targetRef, targetPort }
+- remove_node: { nodeRef } (auto-detaches wires! Great for removing temporary debug-component after inspecting output!)
+- open_modal / close_modal: { nodeRef } (only if hasSettingsModal is true)
+Rules: Produce 6-11 natural steps. Spawn main component first (for component tour), wire input source if it has 'in' ports, attach temporary debug-component ('dbg1') if it has 'out' ports, click real buttons step-by-step using buttonText (e.g. '2','+','3','=') and observe resultRef='dbg1', then demonstrate remove_node on 'dbg1' (and rewire to a real destination if appropriate)! For flow tour, reference existing node ids directly and optionally attach/observe/remove a temporary debug-component ('tmp-dbg'). Narration: warm, concise 1-2 sentences ready for TTS.`;
+    },
+
+    buildTourChoreographyPrompt({ kind, language, userRequest, generatedSummary, palette }) {
+      const langLabel = language === 'id' ? 'Indonesian (language code: "id-ID")' : 'English (language code: "en-US")';
+      return `Tour language: ${langLabel}.\nTour kind: ${kind === 'flow' ? 'flow' : 'component'}.\nOriginal user request: ${userRequest || '(none)'}\n\nGenerated ${kind === 'flow' ? 'FLOW' : 'COMPONENT(S)'}:\n${JSON.stringify(generatedSummary, null, 2)}\n\nAvailable palette:\n${JSON.stringify(palette || [], null, 2)}\n\nCreate the complete runnable interactive Tour JSON now.`;
+    },
+
+    normalizeGeneratedTour(raw, language, fallbackTitle) {
+      if (!raw || !Array.isArray(raw.steps) || raw.steps.length === 0) return null;
+      const allowed = new Set(['add_node', 'move_node', 'connect', 'disconnect', 'set_value', 'click_node', 'execute', 'spotlight', 'remove_node', 'delete_node', 'open_modal', 'close_modal']);
+      const steps = raw.steps
+        .filter((s) => s && typeof s === 'object')
+        .slice(0, 18)
+        .map((s, i) => {
+          const rawAct = String(s.action || 'spotlight').toLowerCase().trim();
+          const action = allowed.has(rawAct) ? (rawAct === 'delete_node' ? 'remove_node' : rawAct) : 'spotlight';
+          const clean = {
+            id: s.id || `step-${i}-${Date.now()}`,
+            action,
+            title: String(s.title || `Langkah ${i + 1}`).trim(),
+            narration: String(s.narration || '').trim(),
+          };
+          if (s.nodeRef) clean.nodeRef = String(s.nodeRef);
+          if (s.targetNodeId) clean.targetNodeId = String(s.targetNodeId);
+          if (s.componentId) clean.componentId = String(s.componentId);
+          if (Number.isFinite(Number(s.x))) clean.x = Math.round(Number(s.x));
+          if (Number.isFinite(Number(s.y))) clean.y = Math.round(Number(s.y));
+          if (s.sourceRef) clean.sourceRef = String(s.sourceRef);
+          if (s.sourceNodeId) clean.sourceNodeId = String(s.sourceNodeId);
+          if (s.sourcePort) clean.sourcePort = String(s.sourcePort);
+          if (s.targetRef) clean.targetRef = String(s.targetRef);
+          if (s.targetPort) clean.targetPort = String(s.targetPort);
+          if (s.portId) clean.portId = String(s.portId);
+          if (s.resultRef) clean.resultRef = String(s.resultRef);
+          if (s.buttonText !== undefined && s.buttonText !== '') clean.buttonText = String(s.buttonText);
+          if (s.selector) clean.selector = String(s.selector);
+          if (s.value !== undefined) clean.value = s.value;
+          if (s.initialValue !== undefined) clean.initialValue = s.initialValue;
+          if (typeof s.initialChecked === 'boolean') clean.initialChecked = s.initialChecked;
+          if (typeof s.checked === 'boolean') clean.checked = s.checked;
+          if (s.payload !== undefined) clean.payload = s.payload;
+          if (s.badge) clean.badge = String(s.badge);
+          return clean;
+        });
+      if (steps.length === 0) return null;
+      return {
+        title: String(raw.title || fallbackTitle || 'Panduan Interaktif').trim(),
+        language: raw.language || (language === 'id' ? 'id-ID' : 'en-US'),
+        description: String(raw.description || '').trim(),
+        steps,
+      };
+    },
+
+    async generateTourChoreography({ kind, prompt, language, generatedData, palette, textProv, customProvPayload, useStream, streamCallbacks }) {
+      const generatedSummary = this.buildTourObservationSummary(kind, generatedData);
+      const isGemini = textProv?.type === 'gemini';
+      const apiKey = this.getEffectiveProviderApiKey(textProv);
+      const endpoint = isGemini ? '/api/gemini/generate-tour-choreography' : '/api/ai/custom-text';
+      const body = isGemini
+        ? { kind, prompt, language, generatedSummary, palette, model: textProv.model, apiKey, stream: useStream }
+        : { mode: 'tour_choreography', kind, prompt, language, generatedSummary, palette, stream: useStream, provider: { ...customProvPayload, apiKey } };
+
+      let rawTour;
+      if (useStream) {
+        rawTour = await this.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
+          isGemini
+            ? this.directGeminiTextStream({ mode: 'tour_choreography', kind, prompt, language, generatedSummary, palette, model: textProv.model, apiKey }, streamCallbacks)
+            : this.directCustomTextStream({ mode: 'tour_choreography', kind, prompt, language, generatedSummary, palette, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+        ));
+      } else {
+        rawTour = await this.callAIJsonEndpoint(endpoint, body, () => (
+          isGemini
+            ? this.directGeminiTextCall({ mode: 'tour_choreography', kind, prompt, language, generatedSummary, palette, model: textProv.model, apiKey })
+            : this.directCustomTextCall({ mode: 'tour_choreography', kind, prompt, language, generatedSummary, palette, provider: { ...customProvPayload, apiKey } })
+        ));
+        if (QulasExt.aiStreamState) {
+          const str = JSON.stringify(rawTour, null, 2);
+          QulasExt.aiStreamState.rawText += str;
+          QulasExt.aiStreamState.chars = QulasExt.aiStreamState.rawText.length;
+          QulasExt.aiStreamState.chunks += 1;
+        }
+      }
+      const fallbackTitle = kind === 'flow'
+        ? `Tour: ${generatedData?.title || 'AI Flow'}`
+        : `Tour: ${(Array.isArray(generatedData) ? generatedData[0]?.name : generatedData?.name) || 'Komponen'}`;
+      return this.normalizeGeneratedTour(rawTour, language, fallbackTitle);
+    },
+
     getFlowSystemInstruction() {
       return `You are an expert AQULAS Flow Studio automation architect.
 Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable AQULAS Flow!
@@ -3492,7 +3857,8 @@ Return STRICT JSON only matching this schema:
 }
 Rules:
 - Reuse existing palette components whenever possible (use their EXACT id and EXACT portIds/types).
-- For any new customComponents: use flexible modern Tailwind (no rigid Bootstrap boxes), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and use mip4U.global.openNodeModal(...) when a component needs settings without cluttering its card.
+- For any new customComponents: design bespoke, prompt-matched Tailwind UI (NEVER stiff generic Bootstrap boxes; cute/pastel/retro/glass/hardware matched to request!), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and ONLY add mip4U.global.openNodeModal(...) when hidden settings are genuinely needed (wire modal buttons via mip4U.global.callActiveModalNode('saveSettings', this)).
+- Every method referenced in template onclick/onchange MUST exist as a valid "function(...) { ... }" string inside script (no trailing semicolon, no shorthand).
 - Inside custom script methods always use this.id / this.state / this.element (never this.closest('.cmp-ctr').id).
 - Only connect an 'out' port to an 'in' port! Lay out nodes left to right with ~260px horizontal spacing and ~150px vertical spacing starting at x=80, y=100.
 - Generate helpful tourSteps referencing node roles AND port badge labels (I1, O1, etc.) in the same language as the user's prompt.`;
@@ -3505,7 +3871,7 @@ YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, intera
 ### 1. OUTPUT FORMAT (STRICT JSON ONLY)
 - Return ONLY raw valid JSON starting with { and ending with }.
 - Do NOT use Markdown code fences. Do NOT add explanations outside JSON.
-- Every script handler MUST be a valid JavaScript function string ("function(data, scope, portId) { ... }"), NOT a raw arrow function literal.
+- Every script handler MUST be a valid JavaScript function string ("function(data, scope, portId) { ... }"), NOT a raw arrow function literal, NOT method shorthand, and NO trailing semicolon after }.
 
 Schema:
 {
@@ -3522,8 +3888,7 @@ Schema:
       ],
       "template": "<div class=\\"w-44 ...\\">...</div>",
       "script": {
-        "main": "function(data, scope, portId) { ... }",
-        "openSettings": "function(el) { ... }"
+        "main": "function(data, scope, portId) { ... }"
       },
       "tour": {
         "title": "Panduan Singkat",
@@ -3544,14 +3909,21 @@ Schema:
 }
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
-- FLEXIBLE, MODERN TAILWIND CSS (NOT RIGID BOOTSTRAP): Express domain-matched Tailwind styling inside template — do NOT force every component into the exact same stiff indigo header rectangle! Trigger/Button: sleek pill/gradient capsule. Sensor/Display: clean glass/telemetry with tabular-nums. Processor/Filter: airy modern card with subtle border/ring and status chip. Support light & dark modes harmoniously (bg-white/95 dark:bg-slate-900/95, border-slate-200/80 dark:border-slate-700/80).
-- SIMPLE CANVAS CARD + SETTINGS MODAL: Keep cards compact & clean. When a component has multiple parameters/rules/URLs/templates, add a sleek ⚙ button calling mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' }) and close via mip4U.global.closeNodeModal(). Escape dynamic values placed inside modal HTML.
-- SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed — NEVER dummy ports! Pure trigger/source/button/test -> ONLY 'out' port(s). Pure display/sink/debug/LED -> ONLY 'in' port(s). Middle processor/router/filter -> BOTH 'in' and 'out' matched to actual branches (e.g. If/Else = 1 in + 2 out). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
-- PORT POSITIONING: Input x: -6 (bg-orange-500). Output x matches card right edge (w-36->138, w-40->154, w-44->170, w-48->186, w-52->202, w-56->218) with bg-teal-500 / bg-emerald-500 / bg-rose-500. Space y by at least 28px so badges never overlap.
-- CLICKABLE EVENTS: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput).
-- SMART, DEFENSIVE SCRIPT LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Handle null/undefined/invalid edge cases cleanly. Inside custom methods use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id or unguarded el.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main (no double-firing). Pure sink components (0 out ports) update DOM/state without calling executeFlow.
+- PROMPT-TRUE, BESPOKE VISUAL DESIGN (NEVER RIGID OR COOKIE-CUTTER): Deeply match the user's exact aesthetic, mood, theme, and personality BEFORE writing a single Tailwind class! Do NOT default to a stiff white/gray/indigo SaaS box!
+  - Cute / Kawaii / Pastel / Imut / Lucu: warm pastel palette (bg-pink-50, bg-rose-100, border-pink-200, from-pink-200 via-rose-100 to-amber-50), extra-rounded tactile silhouettes (rounded-[28px], rounded-full), squishy pressed buttons (active:scale-95 transition-transform shadow-[0_3px_0_#f472b6]), soft bubbly font (font-extrabold tracking-wide), and charming inline SVG details (sparkles, heart, cat/bear ears, or cute face!).
+  - Retro / Pixel / Arcade / Cyberpunk / Neon: dark OLED or cream retro bevels, glowing borders/shadows, monospace LED displays, tactile arcade buttons.
+  - Glass / iOS / Minimalist: translucent frosted surfaces (backdrop-blur-md), razor-thin hairline borders, generous spacing, refined hierarchy.
+  - Hardware / Audio / IoT / Synth: matte slate/metal chassis, subtle status LEDs, segmented controls, crisp tabular-nums readouts.
+  - Nature / Organic / Cozy: warm cream/sage/terracotta tones, organic rounding, calm feel.
+  - Pop / Brutalist / Comic: thick dark borders (border-2 border-slate-900), hard offset shadows (shadow-[4px_4px_0_#0f172a]), punchy accents.
+- ANTI-COPY RULE: Do NOT copy the visual layout, colors, width, or ⚙ openSettings button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every component from scratch to match the user's prompt!
+- SETTINGS MODAL (ONLY WHEN GENUINELY NEEDED): Do NOT add a ⚙ openSettings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles! Only use mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' }) when hidden/secondary configuration (API URL, threshold rules, regex, templates) would clutter the card. Inside modal HTML ALWAYS wire buttons with onclick="mip4U.global.callActiveModalNode('saveSettings', this)" and close with mip4U.global.closeNodeModal(). Escape dynamic values inside modal HTML.
+- SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed — NEVER dummy ports! Pure trigger/source -> ONLY 'out' port(s). Pure display/sink -> ONLY 'in' port(s). Interactive tool/processor/router -> match real flow (e.g. Calculator = I1 optional input + O1 result; If/Else = I1 + O1/O2). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
+- PORT POSITIONING: Input x: -6 (theme-harmonious or bg-orange-500). Output x matches exact card width (w-36->138, w-40->154, w-44->170, w-48->186, w-52->202, w-56->218, w-60->234, w-64->250). Space y by at least 28px so badges never overlap.
+- CLICKABLE EVENTS & 1-TO-1 CONTRACT: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput). EVERY method referenced in template MUST exist as a valid "function(...) { ... }" string inside script!
+- SMART, COMPLETE, DEFENSIVE DOMAIN LOGIC: script.main(data, scope, portId) is MANDATORY. Implement FULL real functionality matching the prompt (e.g., Calculator = real multi-digit input, decimals, + - * / %, backspace, clear, safe arithmetic parser respecting operator precedence with NO raw eval, divide-by-zero protection, live expression display, emits result on O1 on '=' and accepts incoming numbers on I1). Guard DOM lookups with null checks. Inside custom methods use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main. Pure sink components (0 out ports) update DOM/state without calling executeFlow.
 
-### 3. GOLDEN EXAMPLE (clean card + modal settings + smart ports + labels)
+### 3. GOLDEN EXAMPLE (technical mechanics reference ONLY — DO NOT copy its visual style!)
 {
   "components": [
     {
@@ -3568,7 +3940,7 @@ Schema:
       "template": "<div class=\\"w-44 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-md p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><div class=\\"flex items-center gap-1.5 min-w-0\\"><span class=\\"w-2 h-2 rounded-full bg-emerald-500 shrink-0\\"></span><span class=\\"text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate\\">Threshold</span></div><button type=\\"button\\" title=\\"Pengaturan\\" class=\\"w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].openSettings(this)\\">&#9881;</button></div><div class=\\"flex items-baseline justify-between rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2\\"><span id=\\"limit-lbl\\" class=\\"text-[11px] font-semibold text-slate-500 dark:text-slate-400\\">&ge; 50</span><span id=\\"last-val\\" class=\\"text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums\\">&mdash;</span></div></div>",
       "script": {
         "main": "function(data, scope, portId) { const num = Number(data); if (!Number.isFinite(num)) return; const limit = Number(scope.state.threshold) || 0; const ok = num >= limit; scope.state.last = num; scope.state.passed = ok; const valEl = scope.element && scope.element.querySelector('#last-val'); if (valEl) { valEl.innerText = num; valEl.className = 'text-base font-mono font-bold tabular-nums ' + (ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'); } mip4U.global.executeFlow(scope.id, ok ? 'port-pass' : 'port-block', num); }",
-        "openSettings": "function(el) { const id = this.id; const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global[\\u0027' + id + '\\u0027].saveSettings(this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
+        "openSettings": "function(el) { const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global.callActiveModalNode(\\u0027saveSettings\\u0027, this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
         "saveSettings": "function(el) { const inp = document.getElementById('qs-thr-inp'); const val = inp ? Number(inp.value) : 0; this.state.threshold = Number.isFinite(val) ? val : 0; const lbl = this.element && this.element.querySelector('#limit-lbl'); if (lbl) lbl.innerText = '>= ' + this.state.threshold; mip4U.global.closeNodeModal(); }"
       }
     }
@@ -5613,7 +5985,8 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
             <button type="button" onclick="QulasExt.stopTourPlayback()" class="text-slate-400 hover:text-white text-sm px-1.5">✕</button>
           </div>
         </div>
-        <p class="text-xs text-slate-200 leading-relaxed mb-3 min-h-[2.4rem]">${QulasExt.escapeHtml(step.narration || '(Tidak ada narasi untuk langkah ini)')}</p>
+        <p class="text-xs text-slate-200 leading-relaxed mb-2 min-h-[2.4rem]">${QulasExt.escapeHtml(step.narration || '(Tidak ada narasi untuk langkah ini)')}</p>
+        <div id="qs-tour-live-output" class="hidden mb-2.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/35 text-[11px] text-emerald-200 font-mono truncate"></div>
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-1.5">
             <button type="button" onclick="QulasExt.stepTour(-1)" ${this.tour.playIndex === 0 ? 'disabled' : ''} class="px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-semibold">← Prev</button>
@@ -5649,6 +6022,91 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
       this.tour.subTimers = [];
     },
 
+    resolveTourComponentByIdOrName(ref) {
+      if (!ref) return null;
+      const needle = String(ref).trim();
+      const needleLow = needle.toLowerCase();
+      const needleNorm = needleLow.replace(/[^a-z0-9]/g, '');
+      const list = [];
+      (mip4U.components || []).forEach((g) => (g.data || []).forEach((c) => list.push(c)));
+      const exactId = list.find((c) => c.id === needle);
+      if (exactId) return exactId;
+      const exactName = list.find((c) => String(c.name || '').trim().toLowerCase() === needleLow);
+      if (exactName) return exactName;
+      const looseId = list.find((c) => String(c.id || '').toLowerCase() === needleLow);
+      if (looseId) return looseId;
+      if (needleNorm) {
+        const fuzzy = list.find((c) => String(c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '') === needleNorm);
+        if (fuzzy) return fuzzy;
+      }
+      return null;
+    },
+
+    resolveTourPort(nodeEl, portHint, preferredType) {
+      if (!nodeEl) return null;
+      const hint = String(portHint || '').trim();
+      if (hint) {
+        const byId = nodeEl.querySelector(`[data-port-id="${CSS.escape ? CSS.escape(hint) : hint}"]`);
+        if (byId) return byId;
+        const byLabel = nodeEl.querySelector(`[data-port-label="${hint.toUpperCase()}"]`);
+        if (byLabel) return byLabel;
+        const allPorts = Array.from(nodeEl.querySelectorAll('.port'));
+        const byData = allPorts.find((p) => {
+          const pid = String(p.getAttribute('data-port-id') || '').toLowerCase();
+          const plbl = String(p.getAttribute('data-port-label') || '').toLowerCase();
+          return pid === hint.toLowerCase() || plbl === hint.toLowerCase();
+        });
+        if (byData) return byData;
+      }
+      if (preferredType) {
+        const byType = nodeEl.querySelector(`.port[data-port-type="${preferredType}"]`);
+        if (byType) return byType;
+      }
+      return nodeEl.querySelector('.port');
+    },
+
+    findTourButton(el, step) {
+      if (!el) return null;
+      if (step?.selector) {
+        try {
+          const bySel = el.querySelector(step.selector);
+          if (bySel) return bySel;
+        } catch (e) {}
+      }
+      const wantedRaw = step?.buttonText !== undefined ? String(step.buttonText).trim() : '';
+      if (wantedRaw) {
+        const wanted = wantedRaw.toLowerCase();
+        const btns = Array.from(el.querySelectorAll('button, [role="button"], .btn'));
+        const exact = btns.find((b) => (b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === wanted);
+        if (exact) return exact;
+        const exactTitle = btns.find((b) => {
+          const t = String(b.getAttribute('title') || b.getAttribute('aria-label') || '').trim().toLowerCase();
+          return t && t === wanted;
+        });
+        if (exactTitle) return exactTitle;
+        const partial = btns.find((b) => (b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase().includes(wanted));
+        if (partial) return partial;
+      }
+      return el.querySelector('button');
+    },
+
+    readLiveNodeOutput(el) {
+      if (!el) return '';
+      const displayCandidates = [
+        el.querySelector('.debug-val, [data-output], .debug-output, #display, #output, #result, pre, code'),
+        el.querySelector('input[type="text"], textarea'),
+      ].filter(Boolean);
+      for (const cand of displayCandidates) {
+        const val = cand.tagName === 'INPUT' || cand.tagName === 'TEXTAREA'
+          ? String(cand.value || '').trim()
+          : String(cand.textContent || '').replace(/\s+/g, ' ').trim();
+        if (val) return val.slice(0, 120);
+      }
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('.port, .qs-port-badge, .node-header, button, svg').forEach((n) => n.remove());
+      return String(clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    },
+
     ensureTourConnection(activeTab, wrapper, srcId, srcPortId, tgtId, tgtPortId) {
       const tabId = activeTab?.getAttribute('data-content');
       const td = (mip4U.data || []).find((d) => d.id === tabId);
@@ -5674,6 +6132,53 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
       }
     },
 
+    disconnectTourConnection(activeTab, wrapper, srcId, srcPortId, tgtId, tgtPortId) {
+      const tabId = activeTab?.getAttribute('data-content');
+      const td = (mip4U.data || []).find((d) => d.id === tabId);
+      if (!td || !td.fill || !Array.isArray(td.fill.connections)) return false;
+      const idx = td.fill.connections.findIndex((c) => {
+        const sMatch = c.source?.nodeId === srcId && (!srcPortId || c.source?.portId === srcPortId);
+        const tMatch = c.target?.nodeId === tgtId && (!tgtPortId || c.target?.portId === tgtPortId);
+        return sMatch && tMatch;
+      });
+      if (idx < 0) return false;
+      const removed = td.fill.connections[idx];
+      const cid = `connection-${removed.source.nodeId}-${removed.source.portId}-${removed.target.nodeId}-${removed.target.portId}`;
+      const wireEl = wrapper?.querySelector(`[data-connection-id="${cid}"]`) || document.querySelector(`[data-connection-id="${cid}"]`);
+      if (wireEl) {
+        wireEl.style.transition = 'opacity 0.35s ease, filter 0.35s ease';
+        wireEl.style.opacity = '0';
+        wireEl.style.filter = 'drop-shadow(0 0 8px rgba(244,63,94,0.8))';
+        setTimeout(() => wireEl.remove(), 360);
+      }
+      td.fill.connections.splice(idx, 1);
+      if (QulasExt.markMinimapDirty) QulasExt.markMinimapDirty();
+      return true;
+    },
+
+    removeTourNode(liveId, nodeRef) {
+      const el = liveId ? document.getElementById(liveId) : null;
+      const doDelete = () => {
+        if (mip4U.global.deleteNode) {
+          mip4U.global.deleteNode(liveId, true);
+        } else if (el) {
+          el.remove();
+        }
+        if (nodeRef && this.tour.playNodeMap?.[nodeRef] === liveId) {
+          delete this.tour.playNodeMap[nodeRef];
+        }
+        if (QulasExt.markMinimapDirty) QulasExt.markMinimapDirty();
+      };
+      if (el) {
+        el.style.transition = 'transform 0.38s ease, opacity 0.38s ease';
+        el.style.transform = 'scale(0.84)';
+        el.style.opacity = '0';
+        this.queueTourSubTimer(doDelete, 390);
+      } else {
+        doDelete();
+      }
+    },
+
     highlightResultRef(resultRef, delayMs = 350) {
       if (!resultRef) return;
       this.queueTourSubTimer(() => {
@@ -5683,6 +6188,12 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
           resEl.classList.add('qs-tour-highlight');
           const rr = resEl.getBoundingClientRect();
           this.moveGhostCursorTo(rr.left + rr.width / 2, rr.top + rr.height / 2, false);
+          const outText = this.readLiveNodeOutput(resEl);
+          const badge = document.getElementById('qs-tour-live-output');
+          if (badge && outText) {
+            badge.textContent = `Output: ${outText}`;
+            badge.classList.remove('hidden');
+          }
         }
       }, delayMs);
     },
@@ -5715,6 +6226,8 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
           existingEl.classList.add('qs-tour-highlight');
           this.moveGhostCursorTo(r.left + r.width / 2, r.top + r.height / 2, false);
         } else {
+          const resolvedCmp = this.resolveTourComponentByIdOrName(step.componentId);
+          const targetCmpId = resolvedCmp?.id || step.componentId;
           const worldX = Math.round((step.x || 200) * placement.sx) + placement.offsetX;
           const worldY = Math.round((step.y || 160) * placement.sy) + placement.offsetY;
           const dropX = wrapRect.left + worldX * zoom;
@@ -5725,7 +6238,7 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
             const curZoom = tabData?.fill?.zoom || 1;
             const liveDropX = curWrapRect.left + worldX * curZoom;
             const liveDropY = curWrapRect.top + worldY * curZoom;
-            mip4U.global.addNodeToFlow({ componentId: step.componentId }, liveDropX, liveDropY, editorEl, false);
+            mip4U.global.addNodeToFlow({ componentId: targetCmpId }, liveDropX, liveDropY, editorEl, false);
             const lastNode = tabData?.fill?.data?.[tabData.fill.data.length - 1];
             if (lastNode) {
               if (step.nodeRef) this.tour.playNodeMap[step.nodeRef] = lastNode.id;
@@ -5751,7 +6264,7 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
           }, 680);
         }
       } else if (step.action === 'move_node') {
-        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId;
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
         const el = liveId ? document.getElementById(liveId) : null;
         if (el) {
           const r = el.getBoundingClientRect();
@@ -5773,12 +6286,12 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
           }, 300);
         }
       } else if (step.action === 'connect' && wrapper) {
-        const srcId = this.tour.playNodeMap[step.sourceRef] || step.sourceNodeId;
-        const tgtId = this.tour.playNodeMap[step.targetRef] || step.targetNodeId;
+        const srcId = this.tour.playNodeMap[step.sourceRef] || step.sourceNodeId || step.sourceRef;
+        const tgtId = this.tour.playNodeMap[step.targetRef] || step.targetNodeId || step.targetRef;
         const srcEl = srcId ? document.getElementById(srcId) : null;
         const tgtEl = tgtId ? document.getElementById(tgtId) : null;
-        const srcPort = srcEl?.querySelector(`[data-port-id="${step.sourcePort}"]`) || srcEl?.querySelector('.port[data-port-type="out"]');
-        const tgtPort = tgtEl?.querySelector(`[data-port-id="${step.targetPort}"]`) || tgtEl?.querySelector('.port[data-port-type="in"]');
+        const srcPort = this.resolveTourPort(srcEl, step.sourcePort, 'out');
+        const tgtPort = this.resolveTourPort(tgtEl, step.targetPort, 'in');
         if (srcPort && tgtPort) {
           const realSrcPort = srcPort.getAttribute('data-port-id') || step.sourcePort;
           const realTgtPort = tgtPort.getAttribute('data-port-id') || step.targetPort;
@@ -5798,12 +6311,74 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
             }, 380);
           }, 680);
         }
-      } else if (step.action === 'set_value') {
-        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId;
+      } else if (step.action === 'disconnect' && wrapper) {
+        const srcId = this.tour.playNodeMap[step.sourceRef] || step.sourceNodeId || step.sourceRef;
+        const tgtId = this.tour.playNodeMap[step.targetRef] || step.targetNodeId || step.targetRef;
+        const srcEl = srcId ? document.getElementById(srcId) : null;
+        const tgtEl = tgtId ? document.getElementById(tgtId) : null;
+        const srcPort = this.resolveTourPort(srcEl, step.sourcePort, 'out');
+        const tgtPort = this.resolveTourPort(tgtEl, step.targetPort, 'in');
+        const realSrcPort = srcPort?.getAttribute('data-port-id') || step.sourcePort || '';
+        const realTgtPort = tgtPort?.getAttribute('data-port-id') || step.targetPort || '';
+        if (srcEl) srcEl.classList.add('qs-tour-highlight');
+        if (tgtEl) tgtEl.classList.add('qs-tour-highlight');
+        const midTarget = tgtPort || tgtEl || srcEl;
+        if (midTarget) {
+          const mr = midTarget.getBoundingClientRect();
+          this.moveGhostCursorTo(mr.left + mr.width / 2, mr.top + mr.height / 2, true);
+        }
+        this.queueTourSubTimer(() => {
+          this.disconnectTourConnection(activeTab, wrapper, srcId, realSrcPort, tgtId, realTgtPort);
+        }, 620);
+      } else if (step.action === 'remove_node' || step.action === 'delete_node') {
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
+        const el = liveId ? document.getElementById(liveId) : null;
+        if (el) {
+          this.focusCameraOnNode(el, editorEl);
+          el.classList.add('qs-tour-highlight');
+          const r = el.getBoundingClientRect();
+          this.moveGhostCursorTo(r.left + r.width / 2, r.top + r.height / 2, true);
+          this.queueTourSubTimer(() => {
+            this.removeTourNode(liveId, step.nodeRef);
+          }, 720);
+        } else if (liveId) {
+          this.removeTourNode(liveId, step.nodeRef);
+        }
+      } else if (step.action === 'open_modal') {
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
         const el = liveId ? document.getElementById(liveId) : null;
         if (el) {
           el.classList.add('qs-tour-highlight');
-          const field = el.querySelector('input[type="text"], input:not([type="checkbox"]):not([type="radio"]), textarea, select');
+          const modalBtn = this.findTourButton(el, { selector: step.selector, buttonText: step.buttonText || '⚙' });
+          const targetRect = (modalBtn || el).getBoundingClientRect();
+          this.moveGhostCursorTo(targetRect.left + targetRect.width / 2, targetRect.top + targetRect.height / 2, true);
+          this.queueTourSubTimer(() => {
+            const scope = mip4U.global[liveId];
+            if (typeof scope?.openSettings === 'function') {
+              scope.openSettings(modalBtn || el);
+            } else if (modalBtn) {
+              modalBtn.click();
+            }
+          }, 680);
+        }
+      } else if (step.action === 'close_modal') {
+        this.queueTourSubTimer(() => {
+          if (mip4U.global.closeNodeModal) {
+            mip4U.global.closeNodeModal();
+          } else {
+            document.getElementById('qs-node-modal-overlay')?.classList.remove('open');
+          }
+        }, 350);
+      } else if (step.action === 'set_value') {
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
+        const el = liveId ? document.getElementById(liveId) : null;
+        if (el) {
+          el.classList.add('qs-tour-highlight');
+          let field = null;
+          if (step.selector) {
+            try { field = el.querySelector(step.selector); } catch (e) {}
+          }
+          if (!field) field = el.querySelector('input[type="text"], input:not([type="checkbox"]):not([type="radio"]), textarea, select');
           const rectTarget = field || el;
           const r = rectTarget.getBoundingClientRect();
           this.moveGhostCursorTo(r.left + r.width / 2, r.top + r.height / 2, true);
@@ -5825,13 +6400,21 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
           }, 680);
         }
       } else if (step.action === 'click_node' || step.action === 'execute') {
-        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId;
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
         const el = liveId ? document.getElementById(liveId) : null;
         if (el) {
           el.classList.add('qs-tour-highlight');
-          const btn = el.querySelector('button');
-          const cb = el.querySelector('input[type="checkbox"]');
-          const labelTarget = cb ? (el.querySelector('label') || el) : (btn || el);
+          let explicitSelEl = null;
+          if (step.selector) {
+            try { explicitSelEl = el.querySelector(step.selector); } catch (e) {}
+          }
+          const btn = step.action === 'click_node' || step.buttonText || step.selector
+            ? this.findTourButton(el, step)
+            : null;
+          const cb = explicitSelEl?.type === 'checkbox'
+            ? explicitSelEl
+            : (!step.buttonText && !step.selector ? el.querySelector('input[type="checkbox"]') : null);
+          const labelTarget = cb ? (el.querySelector('label') || cb) : (btn || explicitSelEl || el);
           const r = labelTarget.getBoundingClientRect();
           this.moveGhostCursorTo(r.left + r.width / 2, r.top + r.height / 2, true);
           this.queueTourSubTimer(() => {
@@ -5841,29 +6424,37 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
               const scope = mip4U.global[liveId];
               if (scope && scope.state) scope.state.checked = nextState;
               cb.dispatchEvent(new Event('change', { bubbles: true }));
-            } else if (btn) {
+            } else if (btn && step.action === 'click_node') {
+              btn.click();
+            } else if (explicitSelEl && step.action === 'click_node') {
+              explicitSelEl.click();
+            } else if (btn && step.payload === undefined) {
               btn.click();
             } else if (step.payload !== undefined && mip4U.global.executeFlow) {
               mip4U.global.executeFlow(liveId, step.portId || 'port-0', step.payload);
             } else {
               const scope = mip4U.global[liveId];
               if (scope?.main) {
-                const res = scope.main(step.payload, scope, 'port-0');
+                const res = scope.main(step.payload, scope, step.portId || 'port-0');
                 if (res !== undefined && mip4U.global.executeFlow) {
                   mip4U.global.executeFlow(liveId, step.portId || 'port-0', res);
                 }
               }
             }
             this.highlightResultRef(step.resultRef, 460);
-          }, 700);
+          }, 680);
         }
       } else {
-        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId;
+        const liveId = this.tour.playNodeMap[step.nodeRef] || step.targetNodeId || step.nodeRef;
         const el = liveId ? document.getElementById(liveId) : null;
         if (el) {
+          this.focusCameraOnNode(el, editorEl);
           el.classList.add('qs-tour-highlight');
           const r = el.getBoundingClientRect();
           this.moveGhostCursorTo(r.left + r.width / 2, r.top + r.height / 2, false);
+        }
+        if (step.resultRef) {
+          this.highlightResultRef(step.resultRef, 360);
         }
       }
 
@@ -5878,7 +6469,8 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
         }, delayMs);
       };
 
-      const minActionHold = (step.action === 'connect' || step.action === 'click_node' || step.action === 'set_value') ? 2600 : 1800;
+      const longActions = new Set(['connect', 'disconnect', 'remove_node', 'delete_node', 'click_node', 'set_value', 'add_node', 'open_modal']);
+      const minActionHold = longActions.has(step.action) ? 2500 : 1800;
       const stepStartedAt = Date.now();
 
       if (step.narration && !this.tour.muted) {
@@ -5954,6 +6546,26 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
         };
         wrapped._qsWrapped = true;
         mip.global.addNodeToFlow = wrapped;
+      }
+
+      const origDeleteNode = mip.global.deleteNode;
+      if (origDeleteNode && !origDeleteNode._qsWrapped) {
+        const wrappedDel = function (specificId, skipConfirm) {
+          const res = origDeleteNode.apply(this, arguments);
+          if (QulasExt.tour.isRecording && specificId) {
+            const ref = QulasExt.tour.recordedNodeMap[specificId] || specificId;
+            QulasExt.recordStep({
+              action: 'remove_node',
+              nodeRef: ref,
+              title: `Hapus ${ref}`,
+              narration: `Hapus komponen sementara ${ref} beserta kabelnya agar kanvas kembali rapi.`,
+              metaSummary: `remove_node ${ref}`,
+            });
+          }
+          return res;
+        };
+        wrappedDel._qsWrapped = true;
+        mip.global.deleteNode = wrappedDel;
       }
 
       // Observe new connections added to active flow tab during recording

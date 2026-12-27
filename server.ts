@@ -6,10 +6,12 @@ import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTextStream, pro
 import {
   buildComponentUpdateUserPrompt,
   buildTourPromptAddendum,
+  buildTourChoreographyUserPrompt,
   COMPONENT_SYSTEM_INSTRUCTION,
   COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
+  TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
   formatSseEvent,
   resolveGeminiApiKey,
   resolveTextModel,
@@ -238,6 +240,67 @@ async function startServer() {
     }
   });
 
+  app.post('/api/gemini/generate-tour-choreography', async (req, res) => {
+    try {
+      const kind = req.body?.kind === 'flow' ? 'flow' : 'component';
+      const language = String(req.body?.language || 'id').trim();
+      const userRequest = String(req.body?.prompt || req.body?.userRequest || '').trim();
+      const generatedSummary = req.body?.generatedSummary || {};
+      const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 60) : [];
+      const wantsStream = Boolean(req.body?.stream);
+      const apiKey = resolveGeminiApiKey(req.body?.apiKey, process.env.GEMINI_API_KEY);
+      if (!apiKey) {
+        return res.status(401).json({
+          error: 'API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.',
+        });
+      }
+
+      const inputPrompt = buildTourChoreographyUserPrompt({
+        kind,
+        language,
+        userRequest,
+        generatedSummary,
+        palette,
+      });
+      const model = resolveTextModel(req.body?.model || 'gemini-helium');
+
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: 'minimal',
+            },
+            emit
+          );
+          emit('done', {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs,
+          });
+        });
+        return;
+      }
+
+      const parsed = await runGeminiJsonInteraction(apiKey, {
+        model,
+        systemInstruction: TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
+        input: inputPrompt,
+        thinkingLevel: 'minimal',
+      });
+      return res.json(parsed);
+    } catch (error: any) {
+      console.error('[AI Tour Choreography Error]', error);
+      return res.status(500).json({
+        error: error?.message || 'Gagal menyusun koreografi Tour dengan AI.',
+      });
+    }
+  });
+
   app.post('/api/gemini/tts', async (req, res) => {
     try {
       const text = String(req.body?.text || '').trim();
@@ -284,7 +347,7 @@ async function startServer() {
       const provider = req.body?.provider || {};
       const wantsStream = Boolean(req.body?.stream) && mode !== 'test';
 
-      if (!prompt && mode !== 'test') {
+      if (!prompt && mode !== 'test' && mode !== 'tour_choreography') {
         return res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
       }
 
@@ -321,6 +384,15 @@ async function startServer() {
       } else if (mode === 'tour_script') {
         systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${req.body?.componentName || ''}\nDescription: ${req.body?.description || ''}\nRecorded actions:\n${JSON.stringify(req.body?.steps || [], null, 2)}`;
+      } else if (mode === 'tour_choreography') {
+        systemInstruction = TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION;
+        userPrompt = buildTourChoreographyUserPrompt({
+          kind: req.body?.kind === 'flow' ? 'flow' : 'component',
+          language,
+          userRequest: prompt || String(req.body?.userRequest || ''),
+          generatedSummary: req.body?.generatedSummary || {},
+          palette: Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 60) : [],
+        });
       }
 
       const allowLocalhost = process.env.NODE_ENV !== 'production';

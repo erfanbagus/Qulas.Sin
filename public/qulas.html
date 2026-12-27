@@ -607,22 +607,62 @@
         };
         window.__qsSanitizeCompScript = function (fnStr) {
             if (typeof fnStr !== 'string') return fnStr;
-            // Also unwrap any previously persisted window.__qsResolveCmp(...) call to self-contained inline JS
             const selfContained = (recv) =>
                 '(function(_e,_s,_c){try{if(_e&&typeof _e.closest==="function"){var _f=_e.closest(".cmp-ctr");if(_f)return _f}}catch(_x){}return(_s&&_s.element)||(_c&&_c.element)||null})(' +
                 recv + ',(function(){try{return scope}catch(_){return null}})(),this)';
-            return fnStr
-                .replace(
-                    /window\.__qsResolveCmp\(\s*([^,]+?)\s*,\s*\(function\(\)\{try\{return scope\}catch\(_\)\{return null\}\}\)\(\)\s*,\s*this\s*\)/g,
-                    function (_m, recv) { return selfContained(recv.trim()); }
-                )
-                .replace(
-                    /mip4U\.global\[\s*([^\]\n]+?)\s*\]|(\b[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*)\.closest\(\s*(['"])\.cmp-ctr\3\s*\)/g,
-                    function (match, bracketExpr, recv) {
-                        if (bracketExpr) return match;
-                        return selfContained(recv);
-                    }
-                );
+            // Unwrap previously persisted window.__qsResolveCmp(...) calls
+            const unwrapped = fnStr.replace(
+                /window\.__qsResolveCmp\(\s*([^,]+?)\s*,\s*\(function\(\)\{try\{return scope\}catch\(_\)\{return null\}\}\)\(\)\s*,\s*this\s*\)/g,
+                function (_m, recv) { return selfContained(recv.trim()); }
+            );
+            // Only rewrite .closest('.cmp-ctr') outside quoted/backtick string literals so modal HTML is never corrupted
+            const tokenRe = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|mip4U\.global\[\s*([^\]\n]+?)\s*\]|(\b[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*)\.closest\(\s*(['"])\.cmp-ctr\3\s*\)/g;
+            return unwrapped.replace(tokenRe, function (match, bracketExpr, recv) {
+                if (bracketExpr) return match;
+                if (!recv) return match;
+                return selfContained(recv);
+            });
+        };
+        window.__qsParseScriptFn = function (code, funcName) {
+            if (typeof code === 'function') return code;
+            if (typeof code !== 'string') return null;
+            let src = window.__qsSanitizeCompScript(code).trim();
+            if (!src) return null;
+            // Strip trailing semicolons after closing brace (common AI output)
+            src = src.replace(/;+\s*$/, '');
+            // Try direct expression parse first (standard function(...){...}, async function, arrow function)
+            const tryCompile = (expr) => {
+                try {
+                    const out = new Function('data', 'scope', 'return (' + expr + ')')(null, null);
+                    return typeof out === 'function' ? out : null;
+                } catch (_e) {
+                    return null;
+                }
+            };
+            let fn = tryCompile(src);
+            if (fn) return fn;
+            // Support object-property style: "openSettings: function(el) { ... }"
+            if (funcName) {
+                const propPrefix = new RegExp('^(?:["\']?' + String(funcName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\']?)\\s*:\\s*');
+                if (propPrefix.test(src)) {
+                    fn = tryCompile(src.replace(propPrefix, '').replace(/,?\s*$/, ''));
+                    if (fn) return fn;
+                }
+            }
+            // Support JS method shorthand: "openSettings(el) { ... }" or "async openSettings(el) { ... }"
+            const methodMatch = src.match(/^(async\s+)?[a-zA-Z_$][a-zA-Z0-9_$]*\s*(\([\s\S]*?\)\s*\{[\s\S]*\})$/);
+            if (methodMatch) {
+                fn = tryCompile((methodMatch[1] || '') + 'function' + methodMatch[2]);
+                if (fn) return fn;
+            }
+            // Support bare "function" missing name or wrapped in parentheses with stray comma
+            const cleaned = src.replace(/^,\s*|\s*,$/g, '');
+            if (cleaned !== src) {
+                fn = tryCompile(cleaned);
+                if (fn) return fn;
+            }
+            console.warn('[AQULAS] Gagal mem-parse script method "' + (funcName || '?') + '":', src.slice(0, 180));
+            return null;
         };
         // --- 1. KONFIGURASI & HELPER AUTH ---
         // const GOOGLE_CLIENT_ID = "715609785846-hb5oaut07rs49dm1gaj1g8rmmpulqjv4.apps.googleusercontent.com"; // GANTI DENGAN ID ANDA
@@ -2440,7 +2480,8 @@
                                                             let fnStr = typeof sc.savedConfig.script[key] === 'string'
                                                                 ? sc.savedConfig.script[key]
                                                                 : sc.savedConfig.script[key].toString();
-                                                            hydratedScript[key] = eval("(" + window.__qsSanitizeCompScript(fnStr) + ")");
+                                                            const parsedFn = window.__qsParseScriptFn(fnStr, key);
+                                                            if (parsedFn) hydratedScript[key] = parsedFn;
                                                         } catch (e) {
                                                             console.error("Error reviving bundled script:", sc.name, e);
                                                         }
@@ -2970,9 +3011,9 @@ Structure:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: FLEXIBLE MODERN TAILWIND CSS**
-- Use flexible, expressive Tailwind CSS classes matching the component's domain (gradients, soft shadows, rounded-2xl, dark/light harmony, subtle rings, clean typography). Avoid rigid repetitive Bootstrap-style header boxes.
-- Keep the canvas card **simple & compact**. If the component has multiple settings, rules, templates, or detailed logs, place a sleek **⚙ Settings / Detail** button on the card that opens a modal using \`mip4U.global.openNodeModal({ nodeId: this.id, title: '...', html: '...' })\`.
+**RULE A: PROMPT-TRUE, BESPOKE TAILWIND CSS (NEVER RIGID/GENERIC)**
+- Match the exact mood, palette, silhouette, typography, and personality requested by the user (e.g., cute/kawaii -> pastel pink/cream, rounded-[28px], tactile pill buttons, squishy active:scale-95 & soft drop shadow, playful accents; retro/neon -> dark OLED + glowing accents; glass/iOS -> frosted blur & hairline borders; industrial/IoT -> dark matte + tabular-nums). Avoid repetitive stiff white/indigo boxes!
+- Keep the canvas card **simple & compact**. Add a **⚙ Settings / Detail** modal button (\`mip4U.global.openNodeModal({ nodeId: this.id, title: '...', html: '...' })\`) ONLY when the component genuinely has secondary/hidden configuration. Do NOT add \`openSettings\` to self-contained widgets like calculators, buttons, clocks, or toggles!
 
 **RULE B: SMART PORTS WITH [LETTER][NUMBER] LABELS**
 - ONLY include ports that are functionally needed:
@@ -2980,14 +3021,15 @@ Structure:
   - Pure display/sink (e.g., Debug, LED, Toast, Viewer): ONLY \`in\` port(s).
   - Middle processor/transformer: BOTH \`in\` and \`out\` port(s) matching real branches/inputs.
 - Give every port a compact label code matching \`[LETTER][NUMBER]\` (e.g., \`I1\`, \`I2\` for inputs, \`O1\`, \`O2\` for outputs) and a brief \`description\`.
-- Input ports: \`x: -6\` (left edge), output ports: right edge matching card width (\`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202). Space \`y\` by >= 28px.
+- Input ports: \`x: -6\` (left edge), output ports: right edge matching card width (\`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218, \`w-60\`=234, \`w-64\`=250). Space \`y\` by >= 28px.
 
-**RULE C: EVENT HANDLERS & SCRIPT**
-- Use inline HTML attributes calling \`mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)\` (inside modals use \`mip4U.global['\${this.id}'].METHOD(this)\` — \`openNodeModal\` also auto-binds!).
+**RULE C: EVENT HANDLERS & SCRIPT (1-TO-1 CONTRACT)**
+- Use inline HTML attributes calling \`mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)\`. EVERY method referenced in \`template\` MUST exist as a valid \`"function(el) { ... }"\` string inside \`script\`!
+- Inside modal HTML strings, prefer \`onclick="mip4U.global.callActiveModalNode('saveSettings', this)"\` so quotes never break.
 - \`main(data, scope, portId)\` is MANDATORY. Always check \`portId\` for multi-input nodes and guard DOM lookups.
 - Inside custom methods, \`this\` is the node scope object — ALWAYS use \`this.id\`, \`this.state\`, and \`this.element\` (NEVER \`this.closest('.cmp-ctr').id\`).
 - Push outputs via \`mip4U.global.executeFlow(scope.id, 'port-out', data)\` (or \`this.id\` in custom methods). Do NOT both return a value from \`main\` and call \`executeFlow\`.
-- Include a concise \`tour\` object explaining what each port badge (\`I1\`, \`O1\`, etc.), button, and modal does.
+- Include a concise \`tour\` object explaining what each port badge (\`I1\`, \`O1\`, etc.), interactive control, and modal (if any) does.
 
 ### 3. GOLDEN EXAMPLE
 Study this example carefully.
@@ -4318,36 +4360,38 @@ Study this example carefully.
                         let nodeTemplate = String(initCmp.template || '');
                         // Direct-bind inline handlers to this nodeId so detached/nested elements never read null.id
                         nodeTemplate = nodeTemplate.replace(
-                            /mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)\.id\s*\]/g,
+                            /mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)(?:\?)?\.id\s*\]/g,
                             `mip4U.global['${nodeId}']`
                         );
                         if (initCmp.script && typeof initCmp.script === 'object') {
                             Object.keys(initCmp.script).forEach(funcName => {
                                 let code = initCmp.script[funcName];
-                                let func = code;
-                                if (typeof code === 'string') {
-                                    try {
-                                        const safeCode = window.__qsSanitizeCompScript(code);
-                                        func = new Function("data", "scope", "return " + safeCode)(null, null);
-                                    } catch (e) {
-                                        console.error(`Error parsing script for ${funcName}`, e);
-                                    }
+                                let func = null;
+                                if (typeof code === 'function') {
+                                    func = code;
+                                } else if (typeof code === 'string') {
+                                    func = window.__qsParseScriptFn ? window.__qsParseScriptFn(code, funcName) : null;
                                 }
-                                mip.global[nodeId][funcName] = func;
-                                const regex = new RegExp(`mip4U\\.global\\.${funcName}`, 'g');
+                                if (typeof func === 'function') {
+                                    mip.global[nodeId][funcName] = func;
+                                }
+                                const safeName = funcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                                const regex = new RegExp(`mip4U\\.global\\.${safeName}\\b`, 'g');
                                 nodeTemplate = nodeTemplate.replace(regex, `mip4U.global['${nodeId}'].${funcName}`);
                             });
                         }
                         if (initCmp.style) mip.headerAdd('css', initCmp.style);
-                        const nodeContent = document.createElement('div');
-                        nodeContent.className = `node-content relative group`;
-                        nodeContent.innerHTML = nodeTemplate;
-                        node.appendChild(nodeContent);
-                        const header = document.createElement('div');
-                        header.className = `px-5 w-fit absolute top-[-15px] left-0 right-0 m-auto flex justify-center items-center mt-2 text-${mip.theme?.set || 'indigo'}-200 hover:text-${mip.theme?.set || 'indigo'}-400 cursor-grab z-10`;
-                        header.innerHTML = `<div class="relative flex items-center gap-1  px-2 py-0.5 shadow-sm" ><svg class="cursor-grab text-gray-400" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="2.5" cy="5.5" r=".75"/><circle cx="8" cy="5.5" r=".75"/><circle cx="13.5" cy="5.5" r=".75"/><circle cx="2.5" cy="10.5" r=".75"/><circle cx="8" cy="10.5" r=".75"/><circle cx="13.5" cy="10.5" r=".75"/></g></svg></div>`;
 
                         if (!mip.global.openNodeModal) {
+                            mip.global.callActiveModalNode = function (methodName, el, ...args) {
+                                const bodyEl = document.getElementById('qs-nm-body');
+                                const targetId = bodyEl?.getAttribute('data-node-id') || '';
+                                const inst = targetId ? mip.global[targetId] : null;
+                                if (inst && typeof inst[methodName] === 'function') {
+                                    return inst[methodName](el, ...args);
+                                }
+                                console.warn('[NodeModal] Method tidak ditemukan:', targetId, methodName);
+                            };
                             mip.global.closeNodeModal = function () {
                                 const modal = document.getElementById('qs-node-modal');
                                 if (!modal) return;
@@ -4358,15 +4402,15 @@ Study this example carefully.
                                 if (typeof onClose === 'function') { try { onClose(); } catch (e) {} }
                             };
                             mip.global.openNodeModal = function (opts = {}) {
-                                const nodeId = opts.nodeId || '';
+                                const modalNodeId = opts.nodeId || '';
                                 const title = opts.title || 'Pengaturan Komponen';
                                 const subtitle = opts.subtitle || '';
                                 const width = opts.width || '440px';
                                 let html = String(opts.html || '');
-                                if (nodeId) {
+                                if (modalNodeId) {
                                     html = html
-                                        .replace(/mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)\.id\s*\]/g, `mip4U.global['${nodeId}']`)
-                                        .replace(/\{\{\s*nodeId\s*\}\}/g, nodeId);
+                                        .replace(/mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)(?:\?)?\.id\s*\]/g, `mip4U.global['${modalNodeId}']`)
+                                        .replace(/\{\{\s*nodeId\s*\}\}/g, modalNodeId);
                                 }
                                 let modal = document.getElementById('qs-node-modal');
                                 if (!modal) {
@@ -4403,17 +4447,93 @@ Study this example carefully.
                                     subEl.style.display = subtitle ? 'block' : 'none';
                                 }
                                 const bodyEl = modal.querySelector('#qs-nm-body');
-                                bodyEl.setAttribute('data-node-id', nodeId);
+                                bodyEl.setAttribute('data-node-id', modalNodeId);
                                 bodyEl.innerHTML = html;
                                 modal._qsOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
                                 modal.style.display = 'flex';
                                 requestAnimationFrame(() => modal.classList.add('open'));
                                 if (typeof opts.onMount === 'function') {
-                                    try { opts.onMount(bodyEl, nodeId ? mip.global[nodeId] : null); } catch (e) { console.error('[NodeModal onMount]', e); }
+                                    try { opts.onMount(bodyEl, modalNodeId ? mip.global[modalNodeId] : null); } catch (e) { console.error('[NodeModal onMount]', e); }
                                 }
                                 return bodyEl;
                             };
                         }
+
+                        // Ensure any openSettings / modal handler referenced in template is always callable (alias or auto state-editor fallback)
+                        const escAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const tplMethodMatches = new Set();
+                        const mRe = new RegExp(`mip4U\\.global\\['${nodeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'\\]\\.([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(`, 'g');
+                        let mm;
+                        while ((mm = mRe.exec(nodeTemplate)) !== null) tplMethodMatches.add(mm[1]);
+                        const instKeys = Object.keys(mip.global[nodeId]).filter(k => typeof mip.global[nodeId][k] === 'function');
+                        tplMethodMatches.forEach(mName => {
+                            if (typeof mip.global[nodeId][mName] === 'function') return;
+                            const lower = mName.toLowerCase();
+                            const ciMatch = instKeys.find(k => k.toLowerCase() === lower);
+                            if (ciMatch) {
+                                mip.global[nodeId][mName] = mip.global[nodeId][ciMatch];
+                                return;
+                            }
+                            if (/^(open|show|toggle)?(setting|settings|config|modal|popup|option|options)$/i.test(mName)) {
+                                const alias = instKeys.find(k => /^(open|show|toggle)(setting|settings|config|modal|popup|option|options)$/i.test(k));
+                                if (alias) {
+                                    mip.global[nodeId][mName] = mip.global[nodeId][alias];
+                                    return;
+                                }
+                                mip.global[nodeId][mName] = function () {
+                                    const st = this.state && typeof this.state === 'object' ? this.state : {};
+                                    const keys = Object.keys(st);
+                                    const rows = keys.length
+                                        ? keys.map((k) => {
+                                            const val = st[k];
+                                            const isBool = typeof val === 'boolean';
+                                            const isNum = typeof val === 'number';
+                                            const isObj = val !== null && typeof val === 'object';
+                                            const inputHtml = isBool
+                                                ? `<input type="checkbox" data-qs-state-key="${escAttr(k)}" data-qs-state-type="boolean" ${val ? 'checked' : ''} class="h-4 w-4 accent-sky-600 rounded" />`
+                                                : isObj
+                                                    ? `<textarea rows="2" data-qs-state-key="${escAttr(k)}" data-qs-state-type="json" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-mono">${escAttr(JSON.stringify(val))}</textarea>`
+                                                    : `<input type="${isNum ? 'number' : 'text'}" data-qs-state-key="${escAttr(k)}" data-qs-state-type="${isNum ? 'number' : 'string'}" value="${escAttr(val)}" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />`;
+                                            return `<div class="space-y-1"><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">${escAttr(k)}</label>${inputHtml}</div>`;
+                                        }).join('')
+                                        : '<p class="text-xs text-slate-500 dark:text-slate-400">Komponen ini belum memiliki pengaturan state tambahan.</p>';
+                                    const saveBtn = keys.length
+                                        ? `<button type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 text-white" onclick="mip4U.global.callActiveModalNode('__qsSaveAutoSettings', this)">Simpan</button>`
+                                        : '';
+                                    const html = `<div class="space-y-3">${rows}<div class="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700"><button type="button" class="px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200" onclick="mip4U.global.closeNodeModal()">Tutup</button>${saveBtn}</div></div>`;
+                                    mip.global.openNodeModal({
+                                        nodeId: this.id,
+                                        title: `Pengaturan ${component.name || 'Komponen'}`,
+                                        subtitle: 'Editor state otomatis (fallback aman)',
+                                        html,
+                                    });
+                                };
+                                mip.global[nodeId].__qsSaveAutoSettings = function () {
+                                    const bodyEl = document.getElementById('qs-nm-body');
+                                    if (!bodyEl) return;
+                                    if (!this.state || typeof this.state !== 'object') this.state = {};
+                                    bodyEl.querySelectorAll('[data-qs-state-key]').forEach((inp) => {
+                                        const k = inp.getAttribute('data-qs-state-key');
+                                        const t = inp.getAttribute('data-qs-state-type');
+                                        if (!k) return;
+                                        if (t === 'boolean') this.state[k] = !!inp.checked;
+                                        else if (t === 'number') { const n = Number(inp.value); this.state[k] = Number.isFinite(n) ? n : 0; }
+                                        else if (t === 'json') { try { this.state[k] = JSON.parse(inp.value); } catch (_e) {} }
+                                        else this.state[k] = inp.value;
+                                    });
+                                    mip.global.closeNodeModal();
+                                    if (typeof this.render === 'function') { try { this.render(); } catch (_e) {} }
+                                };
+                            }
+                        });
+
+                        const nodeContent = document.createElement('div');
+                        nodeContent.className = `node-content relative group`;
+                        nodeContent.innerHTML = nodeTemplate;
+                        node.appendChild(nodeContent);
+                        const header = document.createElement('div');
+                        header.className = `px-5 w-fit absolute top-[-15px] left-0 right-0 m-auto flex justify-center items-center mt-2 text-${mip.theme?.set || 'indigo'}-200 hover:text-${mip.theme?.set || 'indigo'}-400 cursor-grab z-10`;
+                        header.innerHTML = `<div class="relative flex items-center gap-1  px-2 py-0.5 shadow-sm" ><svg class="cursor-grab text-gray-400" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="2.5" cy="5.5" r=".75"/><circle cx="8" cy="5.5" r=".75"/><circle cx="13.5" cy="5.5" r=".75"/><circle cx="2.5" cy="10.5" r=".75"/><circle cx="8" cy="10.5" r=".75"/><circle cx="13.5" cy="10.5" r=".75"/></g></svg></div>`;
 
                         if (initCmp.ports && Array.isArray(initCmp.ports)) {
                             let inCounter = 0;
@@ -5239,7 +5359,8 @@ Study this example carefully.
                                                     let fnStr = config.script[key];
                                                     if (typeof fnStr === 'string') {
                                                         fnStr = fnStr.replace(/ttl\s*=\s*5000/g, "ttl = 5000");
-                                                        hydratedScript[key] = eval("(" + window.__qsSanitizeCompScript(fnStr) + ")");
+                                                        const parsedFn = window.__qsParseScriptFn(fnStr, key);
+                                                        if (parsedFn) hydratedScript[key] = parsedFn;
                                                     } else {
                                                         hydratedScript[key] = fnStr;
                                                     }
