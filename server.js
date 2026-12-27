@@ -55,6 +55,20 @@ function arrayBufferToBase64(buffer) {
   }
   return btoa(binary);
 }
+async function fetchWithTimeout(url, init, timeoutMs = 2e4) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(`Timeout setelah ${Math.round(timeoutMs / 1e3)} detik menunggu respons dari provider.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function buildProviderEndpoint(baseUrl, endpointPath) {
   const cleanBase = String(baseUrl || "").trim().replace(/\/+$/, "");
   const cleanPath = String(endpointPath || "").trim();
@@ -134,14 +148,14 @@ async function proxyCustomTextCompletion(params, env, allowLocalhost = false) {
   };
   let upstream;
   try {
-    upstream = await fetch(fullUrl, {
+    upstream = await fetchWithTimeout(fullUrl, {
       method: "POST",
       headers,
       body: JSON.stringify(payload)
-    });
+    }, 3e4);
   } catch (err) {
     return {
-      status: 502,
+      status: /Timeout/i.test(err?.message || "") ? 504 : 502,
       body: { error: `Gagal menghubungi provider (${fullUrl}): ${err?.message || "Network/DNS error"}` }
     };
   }
@@ -163,6 +177,132 @@ async function proxyCustomTextCompletion(params, env, allowLocalhost = false) {
   }
   const content = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.candidates?.[0]?.content?.parts?.[0]?.text ?? data?.content ?? "";
   return { status: 200, body: { text: typeof content === "string" ? content : JSON.stringify(content), rawModel: model } };
+}
+async function proxyCustomTextStream(params, env, allowLocalhost, emit) {
+  const startedAt = Date.now();
+  const fullUrl = buildProviderEndpoint(params.baseUrl, params.endpointPath || "/chat/completions");
+  if (!isSafeProviderUrl(fullUrl, allowLocalhost)) {
+    throw new Error("URL provider tidak valid. Gunakan HTTPS publik (atau localhost hanya di mode lokal).");
+  }
+  const model = String(params.model || "").trim();
+  if (!model) {
+    throw new Error("Nama model provider wajib diisi.");
+  }
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream, application/json"
+  };
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env);
+  if (!authResolved.ok) {
+    throw new Error(authResolved.error);
+  }
+  if (authResolved.token) {
+    const headerKey = String(params.authHeader || "Authorization").trim() || "Authorization";
+    const prefix = params.authPrefix === void 0 ? "Bearer " : String(params.authPrefix);
+    headers[headerKey] = `${prefix}${authResolved.token}`;
+  }
+  const payload = {
+    model,
+    messages: [
+      { role: "system", content: params.systemInstruction },
+      { role: "user", content: params.userPrompt }
+    ],
+    temperature: typeof params.temperature === "number" ? params.temperature : 0.6,
+    ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {},
+    stream: true
+  };
+  emit("status", {
+    stage: "connect",
+    message: `Menghubungi ${model} (${fullUrl})...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  let upstream;
+  try {
+    upstream = await fetchWithTimeout(
+      fullUrl,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      },
+      6e4
+    );
+  } catch (err) {
+    throw new Error(`Gagal menghubungi provider (${fullUrl}): ${err?.message || "Network/DNS error"}`);
+  }
+  if (!upstream.ok) {
+    const rawText = await upstream.text().catch(() => "");
+    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(rawText);
+    const errMsg = isCfDns ? `Provider upstream tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider error (${upstream.status}): ${rawText.slice(0, 320)}`;
+    throw new Error(errMsg);
+  }
+  const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("text/event-stream") || !upstream.body) {
+    const rawText = await upstream.text();
+    let content = "";
+    try {
+      const data = JSON.parse(rawText);
+      const extracted = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.candidates?.[0]?.content?.parts?.[0]?.text ?? data?.content ?? "";
+      content = typeof extracted === "string" ? extracted : JSON.stringify(extracted);
+    } catch {
+      throw new Error("Respons provider bukan JSON/SSE valid.");
+    }
+    emit("status", {
+      stage: "fallback",
+      message: "Provider mengembalikan respons JSON penuh (non-stream).",
+      elapsedMs: Date.now() - startedAt
+    });
+    if (content) {
+      emit("delta", {
+        text: content,
+        chars: content.length,
+        chunks: 1,
+        elapsedMs: Date.now() - startedAt
+      });
+    }
+    return { rawText: content, chunks: content ? 1 : 0, elapsedMs: Date.now() - startedAt, streamed: false };
+  }
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+  let chunks = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith("data:")) continue;
+      const payloadStr = trimmed.slice(5).trim();
+      if (!payloadStr || payloadStr === "[DONE]") continue;
+      try {
+        const evt = JSON.parse(payloadStr);
+        const piece = evt?.choices?.[0]?.delta?.content ?? evt?.choices?.[0]?.message?.content ?? evt?.delta?.text ?? evt?.candidates?.[0]?.content?.parts?.[0]?.text ?? evt?.output_text ?? "";
+        if (piece && typeof piece === "string") {
+          if (chunks === 0) {
+            emit("status", {
+              stage: "streaming",
+              message: `Menerima stream token pertama dari ${model}...`,
+              elapsedMs: Date.now() - startedAt
+            });
+          }
+          fullText += piece;
+          chunks += 1;
+          emit("delta", {
+            text: piece,
+            chars: fullText.length,
+            chunks,
+            elapsedMs: Date.now() - startedAt
+          });
+        }
+      } catch {
+      }
+    }
+  }
+  return { rawText: fullText, chunks, elapsedMs: Date.now() - startedAt, streamed: true };
 }
 async function proxyCustomTts(params, env, allowLocalhost = false) {
   const fullUrl = buildProviderEndpoint(params.baseUrl, params.endpointPath || "/audio/speech");
@@ -188,21 +328,37 @@ async function proxyCustomTts(params, env, allowLocalhost = false) {
     const prefix = params.authPrefix === void 0 ? "Bearer " : String(params.authPrefix);
     headers[headerKey] = `${prefix}${authResolved.token}`;
   }
-  const payload = {
-    input: text,
-    ...params.model ? { model: String(params.model).trim() } : {},
-    ...params.voice ? { voice: String(params.voice).trim() } : {},
-    ...params.responseFormat ? { response_format: String(params.responseFormat).trim() } : { response_format: "mp3" },
-    ...typeof params.speed === "number" ? { speed: Math.max(0.5, Math.min(2, params.speed)) } : {},
-    ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
+  const modelStr = String(params.model || "").trim();
+  const inferredDefaultFormat = /gemini.*tts/i.test(modelStr) ? "wav" : "mp3";
+  let chosenFormat = String(params.responseFormat || inferredDefaultFormat).trim().toLowerCase() || inferredDefaultFormat;
+  const formatMimeMap = {
+    wav: "audio/wav",
+    mp3: "audio/mpeg",
+    mpeg: "audio/mpeg",
+    opus: "audio/opus",
+    ogg: "audio/ogg",
+    flac: "audio/flac",
+    aac: "audio/aac",
+    pcm: "audio/L16;rate=24000;channels=1"
   };
-  let upstream;
-  try {
-    upstream = await fetch(fullUrl, {
+  const sendTtsRequest = async (fmt) => {
+    const payload = {
+      input: text,
+      ...modelStr ? { model: modelStr } : {},
+      ...params.voice ? { voice: String(params.voice).trim() } : {},
+      response_format: fmt,
+      ...typeof params.speed === "number" ? { speed: Math.max(0.5, Math.min(2, params.speed)) } : {},
+      ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
+    };
+    return fetchWithTimeout(fullUrl, {
       method: "POST",
       headers,
       body: JSON.stringify(payload)
-    });
+    }, 2e4);
+  };
+  let upstream;
+  try {
+    upstream = await sendTtsRequest(chosenFormat);
   } catch (err) {
     return {
       status: 502,
@@ -211,39 +367,82 @@ async function proxyCustomTts(params, env, allowLocalhost = false) {
   }
   if (!upstream.ok) {
     const errText = await upstream.text();
+    if (upstream.status === 400 && /response_format/i.test(errText)) {
+      const match = errText.match(/choose one of:\s*([a-z0-9,\s]+)/i);
+      const allowed = match ? match[1].split(",").map((s) => s.trim().toLowerCase()).filter((s) => Boolean(formatMimeMap[s])) : [];
+      const fallbackFmt = allowed[0] || (chosenFormat !== "wav" ? "wav" : "");
+      if (fallbackFmt && fallbackFmt !== chosenFormat) {
+        chosenFormat = fallbackFmt;
+        try {
+          upstream = await sendTtsRequest(chosenFormat);
+        } catch (err) {
+          return {
+            status: 502,
+            body: { error: `Gagal menghubungi provider TTS (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+          };
+        }
+      } else {
+        return {
+          status: 400,
+          body: { error: `Provider TTS error (400): ${errText.slice(0, 320)}` }
+        };
+      }
+    } else {
+      const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+      const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(errText);
+      const errMsg = isCfDns ? `Provider TTS tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider TTS error (${upstream.status}): ${errText.slice(0, 320)}`;
+      return {
+        status: outStatus,
+        body: { error: errMsg }
+      };
+    }
+  }
+  if (!upstream.ok) {
+    const retryErrText = await upstream.text();
     const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
-    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(errText);
-    const errMsg = isCfDns ? `Provider TTS tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider TTS error (${upstream.status}): ${errText.slice(0, 320)}`;
     return {
       status: outStatus,
-      body: { error: errMsg }
+      body: { error: `Provider TTS error (${upstream.status}): ${retryErrText.slice(0, 320)}` }
     };
   }
-  const contentType = upstream.headers.get("content-type") || "audio/mpeg";
+  const fallbackMime = formatMimeMap[chosenFormat] || "audio/wav";
+  const rawCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const contentType = rawCt && rawCt !== "application/octet-stream" ? rawCt : fallbackMime;
   if (contentType.includes("application/json")) {
     const json = await upstream.json();
-    const audioBase64 = json?.audio || json?.data || json?.audio_base64 || "";
+    let audioBase64 = String(json?.audio || json?.data || json?.audio_base64 || "").trim();
     if (!audioBase64) {
       return { status: 502, body: { error: "Respons JSON provider TTS tidak berisi data audio base64." } };
+    }
+    let resolvedMime = String(json?.mimeType || json?.mime_type || fallbackMime).trim();
+    const dataUriMatch = audioBase64.match(/^data:([^;]+);base64,(.+)$/s);
+    if (dataUriMatch) {
+      resolvedMime = dataUriMatch[1].trim() || resolvedMime;
+      audioBase64 = dataUriMatch[2].trim();
     }
     return {
       status: 200,
       body: {
         audio: audioBase64,
-        mimeType: json?.mimeType || json?.mime_type || "audio/mpeg",
+        mimeType: resolvedMime || fallbackMime,
         voice: params.voice || "",
-        model: params.model || "custom-tts"
+        model: modelStr || "custom-tts",
+        responseFormat: chosenFormat
       }
     };
   }
   const buffer = await upstream.arrayBuffer();
+  if (!buffer || buffer.byteLength === 0) {
+    return { status: 502, body: { error: `Provider TTS mengembalikan audio kosong (${chosenFormat}).` } };
+  }
   return {
     status: 200,
     body: {
       audio: arrayBufferToBase64(buffer),
-      mimeType: contentType.split(";")[0].trim() || "audio/mpeg",
+      mimeType: contentType,
       voice: params.voice || "",
-      model: params.model || "custom-tts"
+      model: modelStr || "custom-tts",
+      responseFormat: chosenFormat
     }
   };
 }
@@ -323,6 +522,114 @@ async function runGeminiJsonInteraction(apiKey, opts) {
     }
   }
 }
+function sseHeaders() {
+  return {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no"
+  };
+}
+function formatSseEvent(event, data) {
+  return `event: ${event}
+data: ${JSON.stringify(data)}
+
+`;
+}
+async function runGeminiJsonStreamInteraction(apiKey, opts, emit) {
+  const startedAt = Date.now();
+  const { ai } = createGeminiClients(apiKey);
+  const model = resolveTextModel(opts.model);
+  let fullText = "";
+  let chunks = 0;
+  emit("status", {
+    stage: "connect",
+    message: `Menghubungi Gemini (${model}) dalam mode streaming...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  try {
+    const stream = await ai.interactions.create({
+      model,
+      system_instruction: opts.systemInstruction,
+      input: opts.input,
+      response_format: {
+        type: "text",
+        mime_type: "application/json"
+      },
+      generation_config: {
+        thinking_level: opts.thinkingLevel || "low"
+      },
+      stream: true,
+      store: false
+    });
+    for await (const event of stream) {
+      if (event?.event_type === "step.delta" && event?.delta?.type === "text" && event.delta.text) {
+        const piece = String(event.delta.text);
+        if (chunks === 0) {
+          emit("status", {
+            stage: "streaming",
+            message: "Menerima stream token pertama dari Gemini...",
+            elapsedMs: Date.now() - startedAt
+          });
+        }
+        fullText += piece;
+        chunks += 1;
+        emit("delta", {
+          text: piece,
+          chars: fullText.length,
+          chunks,
+          elapsedMs: Date.now() - startedAt
+        });
+      }
+    }
+  } catch (interactionErr) {
+    if (fullText.length > 0) throw interactionErr;
+    emit("status", {
+      stage: "fallback",
+      message: "Beralih ke stream generateContent Gemini...",
+      elapsedMs: Date.now() - startedAt
+    });
+    const streamRes = await ai.models.generateContentStream({
+      model,
+      contents: opts.input,
+      config: {
+        systemInstruction: opts.systemInstruction,
+        responseMimeType: "application/json"
+      }
+    });
+    for await (const chunk of streamRes) {
+      const piece = typeof chunk?.text === "string" ? chunk.text : "";
+      if (!piece) continue;
+      if (chunks === 0) {
+        emit("status", {
+          stage: "streaming",
+          message: "Menerima stream token pertama dari Gemini...",
+          elapsedMs: Date.now() - startedAt
+        });
+      }
+      fullText += piece;
+      chunks += 1;
+      emit("delta", {
+        text: piece,
+        chars: fullText.length,
+        chunks,
+        elapsedMs: Date.now() - startedAt
+      });
+    }
+  }
+  emit("status", {
+    stage: "parse",
+    message: `Memvalidasi JSON (${fullText.length} karakter, ${chunks} chunk)...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  const parsed = JSON.parse(extractJsonText(fullText));
+  return {
+    parsed,
+    rawText: fullText,
+    chunks,
+    elapsedMs: Date.now() - startedAt
+  };
+}
 async function runGeminiTtsInteraction(apiKey, opts) {
   const clippedText = String(opts.text || "").trim().slice(0, 1200);
   const voice = resolveTtsVoice(opts.voice);
@@ -379,41 +686,118 @@ function extractJsonText(raw) {
   }
   return text;
 }
-var COMPONENT_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio component architect.
-Return STRICT JSON only (no markdown fences, no commentary outside JSON) following this schema:
+var COMPONENT_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, interactive, clickable Component Objects and an EXAMPLE usage flow.
+
+### 1. OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON.
+- Start immediately with { and end with }.
+- Do NOT use Markdown code fences (\`\`\`).
+- Do NOT add explanations or text before/after the JSON.
+- Every script handler MUST be a valid JavaScript function string (e.g. "function(data, scope, portId) { ... }"), NOT a raw JS arrow function literal.
+
+Schema:
 {
   "components": [
     {
-      "name": "Component Name",
-      "description": "Short description",
+      "name": "ComponentName",
+      "description": "Concise functional description",
       "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
       "style": "",
-      "state": { "value": 0 },
+      "state": { "count": 0 },
       "ports": [
-        { "x": -6, "y": 28, "type": "in", "portId": "port-0", "className": "bg-sky-500" },
-        { "x": 170, "y": 28, "type": "out", "portId": "port-1", "className": "bg-emerald-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
       ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
       "script": {
-        "main": "function(data, scope, portId) { return data; }"
+        "main": "function(data, scope, portId) { ... }",
+        "onAction": "function(el) { ... }"
       }
     }
   ],
   "example": {
-    "title": "Demo Flow",
-    "description": "How to wire this component",
-    "nodes": [],
-    "connections": []
+    "title": "Example Usage",
+    "description": "Demonstrates the component logic clearly",
+    "flow": [
+      { "id": "demo-1", "type": "ComponentName", "position": { "x": 100, "y": 100 }, "state": { "count": 0 } },
+      { "id": "demo-2", "type": "debug-component", "position": { "x": 380, "y": 100 }, "state": {} }
+    ],
+    "connections": [
+      { "source": { "nodeId": "demo-1", "portId": "port-out" }, "target": { "nodeId": "demo-2", "portId": "port-0" } }
+    ]
   }
 }
 
-Rules:
-- Every icon MUST be a valid 24x24 SVG with width="24" height="24" viewBox="0 0 24 24".
-- Use plain inline HTML event handlers calling mip4U.global[this.closest('.cmp-ctr').id].FUNC_NAME(this).
-- Every script entry MUST be a valid JavaScript function string (e.g. "function(data, scope, portId) { ... }").
-- When pushing output downstream from an event or main(), call mip4U.global.executeFlow(scope.id, 'port-out-id', outputData).
-- Input ports go near x: -6 on the left; output ports go near the right edge matching the component width (e.g. w-44 is 176px, so x: 170). Vertically space multiple ports by at least 24px (e.g., y: 24, 52, 80).
-- Support rich data types in state where appropriate (strings, numbers, booleans, arrays, objects).`;
+### 2. ARCHITECTURE RULES (CRITICAL)
+
+**RULE A: UI & STYLING (Tailwind CSS)**
+- Use clean Tailwind CSS classes inside \`template\` with crisp light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
+- Keep components compact, readable, and visually polished (header bar + interactive body).
+- Use a valid 24x24 Lucide-style SVG for \`icon\`.
+- Stop pointer drag bubbling on interactive inputs/buttons only when helpful (do NOT break normal button clicks).
+
+**RULE B: SMART PIN (PORT) RULES**
+- **Flexible pins**: Design the exact \`in\` and \`out\` pins needed by the component \u2014 do NOT add pointless dummy pins.
+- **Default rule**: Any standard processing or interactive component should include **at least 1 \`in\` pin AND at least 1 \`out\` pin** (e.g. \`port-in\` and \`port-out\`).
+- **Exception**: Only omit \`in\` for pure trigger/source components (e.g. Button/Clock with 1+ \`out\` only), and only omit \`out\` for pure display/sink components (e.g. LED/Logger/Debug with 1+ \`in\` only). Never return 0 ports.
+- **Port Positioning (aligned to card width)**:
+  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\`.
+  - Output ports: match card right edge (\`w-40\`=160px \u2192 \`x: 154\`, \`w-44\`=176px \u2192 \`x: 170\`, \`w-48\`=192px \u2192 \`x: 186\`, \`w-52\`=208px \u2192 \`x: 202\`, \`w-56\`=224px \u2192 \`x: 218\`), \`className: "bg-teal-500"\`.
+  - Space multiple ports vertically by at least 26px (e.g., \`y: 44, 70, 96\`) so they never overlap the header or each other.
+  - Use clear, semantic \`portId\` values (\`port-in\`, \`port-reset\`, \`port-out\`, \`port-out-true\`, \`port-out-false\`).
+
+**RULE C: CLICKABLE INTERACTIVE EVENTS**
+- AQULAS does NOT support \`addEventListener\` or \`<script>\` tags inside \`template\`.
+- ALL buttons, toggles, sliders, selects, inputs, and clickable controls MUST use inline HTML attributes calling the node instance:
+  - Pattern: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)"\`
+  - Same for \`onchange\`, \`oninput\`, \`onkeydown\`, etc.
+- Inside custom event methods (\`function(el) { ... }\`):
+  - \`this.id\` is the node ID, \`this.state\` is persistent state, \`this.element\` is the DOM root.
+  - Update DOM safely (check element exists before writing \`innerText\`/\`value\`).
+  - Push output downstream using: \`mip4U.global.executeFlow(this.id, 'port-out', outputData)\`.
+
+**RULE D: SCRIPT & FLOW LOGIC**
+- \`script.main(data, scope, portId)\` is MANDATORY.
+  - Handle incoming data cleanly by checking \`portId\` when there are multiple input pins (e.g. \`if (portId === 'port-reset') { ... }\`).
+  - Guard DOM lookups with null checks (\`const el = scope.element?.querySelector('#display'); if (el) el.innerText = ...;\`).
+  - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (returning + calling executeFlow would double-fire outputs).
+  - Never leave placeholder code like \`return data;\` when the component is supposed to transform, display, filter, toggle, or emit events.
+
+### 3. GOLDEN EXAMPLE
+{
+  "components": [
+    {
+      "name": "SmartCounter",
+      "description": "Interactive counter with +1, Reset button, incoming pulse input, and live output",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><rect x=\\"3\\" y=\\"4\\" width=\\"18\\" height=\\"16\\" rx=\\"2\\"/><path d=\\"M8 12h4\\"/><path d=\\"M10 10v4\\"/><path d=\\"M16 10v4\\"/></svg>",
+      "style": "",
+      "state": { "count": 0, "step": 1 },
+      "ports": [
+        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": -6, "y": 76, "type": "in", "portId": "port-reset", "className": "bg-rose-500" },
+        { "x": 170, "y": 60, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm flex flex-col overflow-hidden\\"><div class=\\"bg-indigo-600 text-white text-[11px] font-bold px-3 py-1.5 flex items-center justify-between\\"><span>Smart Counter</span><span class=\\"opacity-80 text-[10px]\\">+1</span></div><div class=\\"p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><span id=\\"display\\" class=\\"text-2xl font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums\\">0</span><div class=\\"flex items-center gap-1\\"><button type=\\"button\\" class=\\"px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].increment(this)\\">+</button><button type=\\"button\\" class=\\"px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].reset(this)\\">R</button></div></div></div></div>",
+      "script": {
+        "main": "function(data, scope, portId) { if (portId === 'port-reset') { scope.state.count = 0; } else if (data !== undefined && data !== null) { const inc = typeof data === 'number' ? data : Number(scope.state.step || 1); scope.state.count = (Number(scope.state.count) || 0) + (Number.isFinite(inc) ? inc : 1); } const disp = scope.element && scope.element.querySelector('#display'); if (disp) disp.innerText = scope.state.count; mip4U.global.executeFlow(scope.id, 'port-out', scope.state.count); }",
+        "increment": "function(el) { this.state.count = (Number(this.state.count) || 0) + (Number(this.state.step) || 1); const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = this.state.count; mip4U.global.executeFlow(this.id, 'port-out', this.state.count); }",
+        "reset": "function(el) { this.state.count = 0; const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = 0; mip4U.global.executeFlow(this.id, 'port-out', 0); }"
+      }
+    }
+  ],
+  "example": {
+    "title": "Smart Counter Demo",
+    "description": "Counts incoming pulses or direct button clicks and emits the total",
+    "flow": [
+      { "id": "ctr-1", "type": "SmartCounter", "position": { "x": 160, "y": 100 }, "state": { "count": 0, "step": 1 } },
+      { "id": "dbg-1", "type": "debug-component", "position": { "x": 420, "y": 100 }, "state": {} }
+    ],
+    "connections": [
+      { "source": { "nodeId": "ctr-1", "portId": "port-out" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
+    ]
+  }
+}`;
 var FLOW_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio automation architect.
 Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable AQULAS Flow!
 Return STRICT JSON only matching this schema:
@@ -472,6 +856,29 @@ Rules:
 dotenv.config();
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
+async function streamExpressSse(req, res, runner) {
+  let closed = false;
+  req.on("close", () => {
+    closed = true;
+  });
+  const headers = sseHeaders();
+  Object.entries(headers).forEach(([k, v]) => res.setHeader(k, v));
+  res.status(200);
+  if (typeof res.flushHeaders === "function") res.flushHeaders();
+  const emit = (event, data) => {
+    if (closed || res.writableEnded) return;
+    res.write(formatSseEvent(event, data));
+  };
+  try {
+    await runner(emit);
+  } catch (err) {
+    emit("error", { error: err?.message || "Terjadi kesalahan saat streaming AI." });
+  } finally {
+    if (!closed && !res.writableEnded) {
+      res.end();
+    }
+  }
+}
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
@@ -483,6 +890,7 @@ async function startServer() {
       const mode = String(req.body?.mode || "component");
       const prompt = String(req.body?.prompt || "").trim();
       const language = String(req.body?.language || "id").trim();
+      const wantsStream = Boolean(req.body?.stream) && mode !== "test";
       if (!prompt && mode !== "test") {
         return res.status(400).json({ error: "Prompt tidak boleh kosong." });
       }
@@ -502,11 +910,33 @@ async function startServer() {
         });
         return res.json({ ok: true, model, sample: JSON.stringify(parsed2).slice(0, 120) });
       }
+      const inputPrompt = `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.
+User request: ${prompt}`;
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: "low"
+            },
+            emit
+          );
+          emit("done", {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs
+          });
+        });
+        return;
+      }
       const parsed = await runGeminiJsonInteraction(apiKey, {
         model,
         systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
-        input: `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.
-User request: ${prompt}`,
+        input: inputPrompt,
         thinkingLevel: "low"
       });
       return res.json(parsed);
@@ -522,6 +952,7 @@ User request: ${prompt}`,
       const prompt = String(req.body?.prompt || "").trim();
       const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 80) : [];
       const language = String(req.body?.language || "id").trim();
+      const wantsStream = Boolean(req.body?.stream);
       if (!prompt) {
         return res.status(400).json({ error: "Deskripsi flow tidak boleh kosong." });
       }
@@ -540,15 +971,38 @@ User request: ${prompt}`,
         })) : [],
         stateKeys: c.state && typeof c.state === "object" ? Object.keys(c.state) : []
       }));
-      const parsed = await runGeminiJsonInteraction(apiKey, {
-        model: resolveTextModel(req.body?.model),
-        systemInstruction: FLOW_SYSTEM_INSTRUCTION,
-        input: `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
+      const model = resolveTextModel(req.body?.model);
+      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
 
 Available palette components:
 ${JSON.stringify(paletteSummary, null, 2)}
 
-User request: ${prompt}`,
+User request: ${prompt}`;
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: "low"
+            },
+            emit
+          );
+          emit("done", {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs
+          });
+        });
+        return;
+      }
+      const parsed = await runGeminiJsonInteraction(apiKey, {
+        model,
+        systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+        input: inputPrompt,
         thinkingLevel: "low"
       });
       return res.json(parsed);
@@ -626,6 +1080,7 @@ ${JSON.stringify(steps, null, 2)}`,
       const prompt = String(req.body?.prompt || "").trim();
       const language = String(req.body?.language || "id").trim();
       const provider = req.body?.provider || {};
+      const wantsStream = Boolean(req.body?.stream) && mode !== "test";
       if (!prompt && mode !== "test") {
         return res.status(400).json({ error: "Prompt tidak boleh kosong." });
       }
@@ -659,6 +1114,41 @@ Recorded actions:
 ${JSON.stringify(req.body?.steps || [], null, 2)}`;
       }
       const allowLocalhost = process.env.NODE_ENV !== "production";
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result2 = await proxyCustomTextStream(
+            {
+              baseUrl: provider.baseUrl,
+              endpointPath: provider.endpointPath || "/chat/completions",
+              model: provider.model,
+              apiKey: provider.apiKey || req.body?.apiKey || "",
+              secretEnvName: provider.secretEnvName || "",
+              systemInstruction,
+              userPrompt,
+              temperature: typeof provider.temperature === "number" ? provider.temperature : 0.6,
+              extraBody: provider.extraBody,
+              authHeader: provider.authHeader,
+              authPrefix: provider.authPrefix
+            },
+            process.env,
+            allowLocalhost,
+            emit
+          );
+          emit("status", {
+            stage: "parse",
+            message: `Memvalidasi JSON (${result2.rawText.length} karakter, ${result2.chunks} chunk)...`,
+            elapsedMs: result2.elapsedMs
+          });
+          const parsed2 = JSON.parse(extractJsonText(result2.rawText));
+          emit("done", {
+            data: parsed2,
+            chars: result2.rawText.length,
+            chunks: result2.chunks,
+            elapsedMs: result2.elapsedMs
+          });
+        });
+        return;
+      }
       const result = await proxyCustomTextCompletion(
         {
           baseUrl: provider.baseUrl,
@@ -702,7 +1192,7 @@ ${JSON.stringify(req.body?.steps || [], null, 2)}`;
           text: req.body?.text,
           language: req.body?.language || provider.language,
           speed: typeof req.body?.speed === "number" ? req.body.speed : provider.speed,
-          responseFormat: provider.responseFormat || "mp3",
+          responseFormat: provider.responseFormat || void 0,
           apiKey: provider.apiKey || req.body?.apiKey || "",
           secretEnvName: provider.secretEnvName || "",
           extraBody: provider.extraBody,
@@ -724,10 +1214,26 @@ ${JSON.stringify(req.body?.steps || [], null, 2)}`;
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== "true",
+        hmr: false,
+        ws: false,
         watch: process.env.DISABLE_HMR === "true" ? null : {}
       },
       appType: "spa"
+    });
+    app.get("/@vite/client", async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest("/@vite/client");
+        if (!result) return next();
+        const patched = result.code.replace(
+          "transport.connect(createHMRHandler(handleMessage));",
+          "/* HMR disabled in middlewareMode */"
+        );
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.send(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {

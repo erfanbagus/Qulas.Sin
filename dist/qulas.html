@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
     <title>AQULAS - Flow Logic & Marketplace</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -3699,7 +3699,17 @@ Study this example carefully.
                         const { svg, path } = createSVGPath(container, sourcePos.x, sourcePos.y, targetPos.x, targetPos.y, sourcePort.getAttribute("data-port-type").toLowerCase());
 
                         svg.setAttribute('data-connection-id', connectionId);
-                        path.addEventListener('click', (e) => {
+                        const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                        hitPath.classList.add('connection-hit-path');
+                        hitPath.setAttribute('d', path.getAttribute('d') || '');
+                        hitPath.setAttribute('fill', 'none');
+                        hitPath.setAttribute('stroke', 'transparent');
+                        hitPath.setAttribute('stroke-width', '22');
+                        hitPath.setAttribute('stroke-linecap', 'round');
+                        hitPath.style.stroke = 'transparent';
+                        hitPath.style.cursor = 'pointer';
+                        hitPath.style.pointerEvents = 'stroke';
+                        const selectThisConn = (e) => {
                             e.stopPropagation();
                             mip.global.clearSelection();
                             path.classList.add('connection-selected');
@@ -3708,7 +3718,10 @@ Study this example carefully.
                                 element: svg,
                                 path: path
                             };
-                        });
+                            if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
+                        };
+                        path.addEventListener('click', selectThisConn);
+                        hitPath.addEventListener('click', selectThisConn);
 
                         const isTrue = connection.state && connection.state.value === true;
 
@@ -3728,17 +3741,18 @@ Study this example carefully.
                         path.addEventListener('mouseenter', () => {
                             if (isTrue) path.setAttribute('stroke', '#dc2626');
                             else path.setAttribute('stroke', '#6366f1');
-                            path.setAttribute('stroke-width', '3');
+                            path.setAttribute('stroke-width', '3.5');
                         });
 
                         path.addEventListener('mouseleave', () => {
                             if (isTrue) path.setAttribute('stroke', '#ef4444');
                             else path.removeAttribute('stroke');
-                            path.setAttribute('stroke-width', '2');
+                            path.setAttribute('stroke-width', '2.5');
                         });
 
                         path.style.cursor = 'pointer';
                         svg.appendChild(path);
+                        svg.appendChild(hitPath);
                         container.appendChild(svg);
                         return svg;
                     };
@@ -3746,15 +3760,268 @@ Study this example carefully.
                     // Assign to Global Scope immediately
                     mip.global.drawConnectionGlobal = drawConnection;
 
-                    const cancelConnection = function (container) { if (connectionLine && connectionLine.parentNode) connectionLine.parentNode.removeChild(connectionLine); if (boundHandleMove) document.removeEventListener('mousemove', boundHandleMove); if (boundCancelConnection) document.removeEventListener('mouseup', boundCancelConnection); connectionStart = null; }
+                    let boundTouchMove = null;
+                    let boundTouchEnd = null;
+                    let tapConnectStart = null;
+                    let connStartXY = null;
+                    let connMoved = false;
+
+                    const clearPortHighlights = () => {
+                        document.querySelectorAll('.port-tap-selected, .port-target-valid, .port-snap-hover').forEach(el => {
+                            el.classList.remove('port-tap-selected', 'port-target-valid', 'port-snap-hover');
+                        });
+                    };
+
+                    const highlightValidTargets = (sourceInfo, container) => {
+                        clearPortHighlights();
+                        if (!sourceInfo || !container) return;
+                        const srcEl = container.querySelector(`.port[data-node-id="${sourceInfo.nodeId}"][data-port-id="${sourceInfo.portId}"]`);
+                        if (srcEl) srcEl.classList.add('port-tap-selected');
+                        const wantType = sourceInfo.portType === 'out' ? 'in' : 'out';
+                        container.querySelectorAll(`.port[data-port-type="${wantType}"]`).forEach(p => {
+                            if (p.getAttribute('data-node-id') !== sourceInfo.nodeId) {
+                                p.classList.add('port-target-valid');
+                            }
+                        });
+                    };
+
+                    const findNearestValidPort = (clientX, clientY, sourceInfo, maxDist = 28) => {
+                        const directEl = document.elementFromPoint(clientX, clientY);
+                        const directPort = directEl?.closest?.('.port');
+                        if (directPort) {
+                            const nId = directPort.getAttribute('data-node-id');
+                            const pType = directPort.getAttribute('data-port-type');
+                            if (nId !== sourceInfo.nodeId && pType !== sourceInfo.portType) return directPort;
+                        }
+                        const wantType = sourceInfo.portType === 'out' ? 'in' : 'out';
+                        let best = null;
+                        let bestDist = maxDist;
+                        document.querySelectorAll(`.port[data-port-type="${wantType}"]`).forEach(p => {
+                            if (p.getAttribute('data-node-id') === sourceInfo.nodeId) return;
+                            const r = p.getBoundingClientRect();
+                            const cx = r.left + r.width / 2;
+                            const cy = r.top + r.height / 2;
+                            const d = Math.hypot(clientX - cx, clientY - cy);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                best = p;
+                            }
+                        });
+                        return best;
+                    };
+
+                    const cleanupDragListeners = () => {
+                        if (connectionLine && connectionLine.parentNode) connectionLine.parentNode.removeChild(connectionLine);
+                        connectionLine = null;
+                        if (boundHandleMove) document.removeEventListener('mousemove', boundHandleMove);
+                        if (boundCancelConnection) document.removeEventListener('mouseup', boundCancelConnection);
+                        if (boundTouchMove) document.removeEventListener('touchmove', boundTouchMove);
+                        if (boundTouchEnd) document.removeEventListener('touchend', boundTouchEnd);
+                        boundHandleMove = null;
+                        boundCancelConnection = null;
+                        boundTouchMove = null;
+                        boundTouchEnd = null;
+                    };
+
+                    const cancelConnection = function () {
+                        cleanupDragListeners();
+                        connectionStart = null;
+                        tapConnectStart = null;
+                        clearPortHighlights();
+                        if (window.QulasExt?.syncMobileConnectHint) window.QulasExt.syncMobileConnectHint(null);
+                    };
+                    mip.global.cancelPendingConnection = cancelConnection;
 
                     const updateNodeConnections = function (nodeId, container) { const tabId = container.closest(".tab-content")?.getAttribute("data-content"); if (!tabId) return; const tabIndex = mip4U.data.findIndex(item => item.id === tabId); if (tabIndex === -1 || !mip4U.data[tabIndex].fill.connections) return; const nodeConnections = mip4U.data[tabIndex].fill.connections.filter(conn => conn.source.nodeId === nodeId || conn.target.nodeId === nodeId); nodeConnections.forEach(conn => { const connectionId = `connection-${conn.source.nodeId}-${conn.source.portId}-${conn.target.nodeId}-${conn.target.portId}`; const existingSvg = container.querySelector(`[data-connection-id="${connectionId}"]`); if (existingSvg) existingSvg.remove(); }); nodeConnections.forEach(conn => { drawConnection(conn, container); }); };
 
-                    const endConnection = async function (nodeId, portId, portType, e, container) { if (connectionLine) connectionLine.remove(); document.removeEventListener('mousemove', boundHandleMove); const targetPort = e.target.closest('.port'); if (!targetPort) { connectionStart = null; return; } const targetNodeId = targetPort.getAttribute('data-node-id'); const targetPortId = targetPort.getAttribute('data-port-id'); const targetType = targetPort.getAttribute('data-port-type'); if (!connectionStart) return; if (connectionStart.nodeId === targetNodeId) return; if (connectionStart.portType === targetType) return; const connection = { id: `conn-${Date.now()}`, source: { nodeId: connectionStart.nodeId, portId: connectionStart.portId }, target: { nodeId: targetNodeId, portId: targetPortId } }; const tabId = container.closest(".tab-content")?.getAttribute("data-content"); if (tabId) { const idx = mip.data.findIndex(d => d.id == tabId); if (idx > -1) { if (!mip.data[idx].fill.connections) mip.data[idx].fill.connections = []; let finalConnection; if (portType == 'in') { finalConnection = connection; } else { let cin = connection.target; connection.target = connection.source; connection.source = cin; finalConnection = connection; } const isDuplicate = mip.data[idx].fill.connections.some(c => c.source.nodeId === finalConnection.source.nodeId && c.source.portId === finalConnection.source.portId && c.target.nodeId === finalConnection.target.nodeId && c.target.portId === finalConnection.target.portId); if (isDuplicate) { console.warn("Duplicate connection prevented."); connectionStart = null; return; } mip.global.saveHistory(tabId); mip.data[idx].fill.connections.push(finalConnection); const wrapper = container.querySelector('#flow-canvas-wrapper') || container; drawConnection(finalConnection, wrapper); const sourceId = connectionStart.portType == 'out' ? connectionStart.nodeId : targetNodeId; const sourceScope = mip.global[sourceId]; let initialData = 'undefined'; if (sourceScope && typeof sourceScope.main === 'function') { try { initialData = await sourceScope.main(undefined, sourceScope); } catch (err) { } } if (connectionStart.portType == 'out') { mip4U.global.executeFlow(connectionStart.nodeId, connectionStart.portId, initialData); } else { mip4U.global.executeFlow(finalConnection.source.nodeId, finalConnection.source.portId, initialData); } } } connectionStart = null; }
+                    const commitConnection = async function (sourceInfo, targetPort, container) {
+                        if (!sourceInfo || !targetPort || !container) return false;
+                        const targetNodeId = targetPort.getAttribute('data-node-id');
+                        const targetPortId = targetPort.getAttribute('data-port-id');
+                        const targetType = targetPort.getAttribute('data-port-type');
+                        if (!targetNodeId || !targetPortId || !targetType) return false;
+                        if (sourceInfo.nodeId === targetNodeId) return false;
+                        if (sourceInfo.portType === targetType) return false;
 
-                    const handleConnectionMove = function (e, wrapper) { if (!connectionStart) return; const wrapperRect = wrapper.getBoundingClientRect(); const tabId = wrapper.closest(".tab-content")?.getAttribute("data-content"); const tabData = mip.data.find(d => d.id === tabId); const zoom = tabData && tabData.fill.zoom ? tabData.fill.zoom : 1; const x = (e.clientX - wrapperRect.left) / zoom; const y = (e.clientY - wrapperRect.top) / zoom; const startPort = wrapper.querySelector(`[data-node-id="${connectionStart.nodeId}"][data-port-id="${connectionStart.portId}"]`); if (!startPort) { cancelConnection(wrapper); return; } const startRect = startPort.getBoundingClientRect(); const startX = (startRect.left + startRect.width / 2 - wrapperRect.left) / zoom; const startY = (startRect.top + startRect.height / 2 - wrapperRect.top) / zoom; let isValidTarget = false; if (connectionLine) { const dx = x - startX; const dy = y - startY; const length = Math.sqrt(dx * dx + dy * dy); const angle = Math.atan2(dy, dx) * 180 / Math.PI; Object.assign(connectionLine.style, { position: 'absolute', left: `${startX}px`, top: `${startY}px`, width: `${length}px`, transform: `rotate(${angle}deg)`, transformOrigin: '0 0', pointerEvents: 'none', borderTop: '2px solid #555' }); let conL = { start: startPort.getAttribute("data-port-type"), end: e.target.getAttribute("data-port-type") ? e.target.getAttribute("data-port-type") : null }; isValidTarget = conL.end !== conL.start && conL.end !== null; if (isValidTarget) { connectionLine.style.borderTop = `2px #4CAF50 solid`; connectionLine.classList.add('animated-dash'); } else { connectionLine.style.borderTop = `2px #F44336 solid`; connectionLine.classList.remove('animated-dash'); } } }
+                        const tabId = container.closest(".tab-content")?.getAttribute("data-content");
+                        if (!tabId) return false;
+                        const idx = mip.data.findIndex(d => d.id == tabId);
+                        if (idx === -1) return false;
+                        if (!mip.data[idx].fill.connections) mip.data[idx].fill.connections = [];
 
-                    const startConnection = function (nodeId, portId, portType, e, container) { connectionStart = { nodeId, portId, portType }; const wrapper = container.querySelector('#flow-canvas-wrapper') || container; connectionLine = document.createElement('div'); connectionLine.className = 'connection-line temporary'; wrapper.appendChild(connectionLine); boundHandleMove = (evt) => handleConnectionMove(evt, wrapper); document.addEventListener('mousemove', boundHandleMove); boundCancelConnection = (evt) => { if (evt.button === 0) cancelConnection(wrapper); }; document.addEventListener('mouseup', boundCancelConnection); e.preventDefault(); e.stopPropagation(); }
+                        const finalConnection = targetType === 'in'
+                            ? { id: `conn-${Date.now()}`, source: { nodeId: sourceInfo.nodeId, portId: sourceInfo.portId }, target: { nodeId: targetNodeId, portId: targetPortId } }
+                            : { id: `conn-${Date.now()}`, source: { nodeId: targetNodeId, portId: targetPortId }, target: { nodeId: sourceInfo.nodeId, portId: sourceInfo.portId } };
+
+                        const isDuplicate = mip.data[idx].fill.connections.some(c =>
+                            c.source.nodeId === finalConnection.source.nodeId &&
+                            c.source.portId === finalConnection.source.portId &&
+                            c.target.nodeId === finalConnection.target.nodeId &&
+                            c.target.portId === finalConnection.target.portId
+                        );
+                        if (isDuplicate) {
+                            if (window.QulasExt?.toast) window.QulasExt.toast('Kabel sudah terhubung.', 'info');
+                            return false;
+                        }
+                        mip.global.saveHistory(tabId);
+                        mip.data[idx].fill.connections.push(finalConnection);
+                        const wrapper = container.querySelector('#flow-canvas-wrapper') || container;
+                        drawConnection(finalConnection, wrapper);
+                        if (window.QulasExt?.scheduleWorkspaceSave) window.QulasExt.scheduleWorkspaceSave();
+                        if (window.QulasExt?.toast) window.QulasExt.toast('Kabel terhubung!', 'success');
+
+                        const sourceScope = mip.global[finalConnection.source.nodeId];
+                        let initialData = undefined;
+                        if (sourceScope && typeof sourceScope.main === 'function') {
+                            try { initialData = await sourceScope.main(undefined, sourceScope); } catch (err) { }
+                        }
+                        mip4U.global.executeFlow(finalConnection.source.nodeId, finalConnection.source.portId, initialData);
+                        return true;
+                    };
+
+                    const endConnection = async function (nodeId, portId, portType, e, container) {
+                        const activeStart = connectionStart;
+                        cleanupDragListeners();
+                        clearPortHighlights();
+                        if (window.QulasExt?.syncMobileConnectHint) window.QulasExt.syncMobileConnectHint(null);
+                        const targetPort = e.target?.closest?.('.port');
+                        connectionStart = null;
+                        tapConnectStart = null;
+                        if (!activeStart || !targetPort) return;
+                        await commitConnection(activeStart, targetPort, container);
+                    };
+
+                    const drawTempLineToClient = function (clientX, clientY, wrapper, sourceInfo) {
+                        if (!sourceInfo || !connectionLine) return;
+                        const wrapperRect = wrapper.getBoundingClientRect();
+                        const tabId = wrapper.closest(".tab-content")?.getAttribute("data-content");
+                        const tabData = mip.data.find(d => d.id === tabId);
+                        const zoom = tabData && tabData.fill.zoom ? tabData.fill.zoom : 1;
+                        let targetX = clientX;
+                        let targetY = clientY;
+                        const snapPort = findNearestValidPort(clientX, clientY, sourceInfo, 32);
+                        document.querySelectorAll('.port-snap-hover').forEach(p => p.classList.remove('port-snap-hover'));
+                        if (snapPort) {
+                            const sr = snapPort.getBoundingClientRect();
+                            targetX = sr.left + sr.width / 2;
+                            targetY = sr.top + sr.height / 2;
+                            snapPort.classList.add('port-snap-hover');
+                        }
+                        const x = (targetX - wrapperRect.left) / zoom;
+                        const y = (targetY - wrapperRect.top) / zoom;
+                        const startPort = wrapper.querySelector(`[data-node-id="${sourceInfo.nodeId}"][data-port-id="${sourceInfo.portId}"]`);
+                        if (!startPort) { cancelConnection(); return; }
+                        const startRect = startPort.getBoundingClientRect();
+                        const startX = (startRect.left + startRect.width / 2 - wrapperRect.left) / zoom;
+                        const startY = (startRect.top + startRect.height / 2 - wrapperRect.top) / zoom;
+                        const dx = x - startX;
+                        const dy = y - startY;
+                        const length = Math.sqrt(dx * dx + dy * dy);
+                        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+                        Object.assign(connectionLine.style, {
+                            position: 'absolute',
+                            left: `${startX}px`,
+                            top: `${startY}px`,
+                            width: `${length}px`,
+                            transform: `rotate(${angle}deg)`,
+                            transformOrigin: '0 0',
+                            pointerEvents: 'none',
+                            zIndex: '20',
+                            borderTop: snapPort ? '3px #10b981 solid' : '2.5px #0284c7 dashed'
+                        });
+                        if (snapPort) connectionLine.classList.add('animated-dash');
+                        else connectionLine.classList.remove('animated-dash');
+                    };
+
+                    const handleConnectionMove = function (e, wrapper) {
+                        if (!connectionStart) return;
+                        drawTempLineToClient(e.clientX, e.clientY, wrapper, connectionStart);
+                    };
+
+                    const startConnection = function (nodeId, portId, portType, e, container) {
+                        const isTouch = Boolean(e.touches && e.touches[0]);
+                        const wrapper = container.querySelector('#flow-canvas-wrapper') || container;
+
+                        // Tap-to-connect support (works seamlessly on mobile & touchscreens)
+                        if (tapConnectStart) {
+                            const pending = tapConnectStart;
+                            const targetEl = e.currentTarget || e.target?.closest?.('.port');
+                            if (pending.nodeId === nodeId && pending.portId === portId) {
+                                cancelConnection();
+                                e.preventDefault();
+                                e.stopPropagation();
+                                return;
+                            }
+                            if (pending.nodeId !== nodeId && pending.portType !== portType && targetEl) {
+                                cancelConnection();
+                                commitConnection(pending, targetEl, container);
+                                e.preventDefault();
+                                e.stopPropagation();
+                                return;
+                            }
+                        }
+
+                        cleanupDragListeners();
+                        connectionStart = { nodeId, portId, portType };
+                        highlightValidTargets(connectionStart, wrapper);
+                        connectionLine = document.createElement('div');
+                        connectionLine.className = 'connection-line temporary';
+                        wrapper.appendChild(connectionLine);
+
+                        if (isTouch) {
+                            const t0 = e.touches[0];
+                            connStartXY = { x: t0.clientX, y: t0.clientY };
+                            connMoved = false;
+                            if (window.QulasExt?.syncMobileConnectHint) window.QulasExt.syncMobileConnectHint(portType);
+
+                            boundTouchMove = (evt) => {
+                                if (!connectionStart || !evt.touches || !evt.touches[0]) return;
+                                evt.preventDefault();
+                                const t = evt.touches[0];
+                                if (Math.hypot(t.clientX - connStartXY.x, t.clientY - connStartXY.y) > 10) {
+                                    connMoved = true;
+                                }
+                                drawTempLineToClient(t.clientX, t.clientY, wrapper, connectionStart);
+                            };
+                            boundTouchEnd = async (evt) => {
+                                const src = connectionStart;
+                                const moved = connMoved;
+                                const ch = evt.changedTouches && evt.changedTouches[0];
+                                cleanupDragListeners();
+                                if (!src) return;
+                                const targetPort = ch ? findNearestValidPort(ch.clientX, ch.clientY, src, 36) : null;
+                                if (targetPort && (moved || targetPort.getAttribute('data-node-id') !== src.nodeId)) {
+                                    connectionStart = null;
+                                    tapConnectStart = null;
+                                    clearPortHighlights();
+                                    if (window.QulasExt?.syncMobileConnectHint) window.QulasExt.syncMobileConnectHint(null);
+                                    await commitConnection(src, targetPort, container);
+                                    return;
+                                }
+                                if (!moved) {
+                                    // Keep port active for Tap-to-Connect!
+                                    tapConnectStart = src;
+                                    connectionStart = null;
+                                    highlightValidTargets(src, wrapper);
+                                    if (window.QulasExt?.syncMobileConnectHint) window.QulasExt.syncMobileConnectHint(src.portType);
+                                } else {
+                                    cancelConnection();
+                                }
+                            };
+                            document.addEventListener('touchmove', boundTouchMove, { passive: false });
+                            document.addEventListener('touchend', boundTouchEnd);
+                            e.preventDefault();
+                            e.stopPropagation();
+                            return;
+                        }
+
+                        boundHandleMove = (evt) => handleConnectionMove(evt, wrapper);
+                        document.addEventListener('mousemove', boundHandleMove);
+                        boundCancelConnection = (evt) => { if (evt.button === 0) cancelConnection(); };
+                        document.addEventListener('mouseup', boundCancelConnection);
+                        e.preventDefault();
+                        e.stopPropagation();
+                    };
 
 
                     mip.global.initContextMenu = (editorEl) => {
@@ -4047,9 +4314,10 @@ Study this example carefully.
                                 portElement.setAttribute('data-port-type', port.type);
                                 portElement.setAttribute('data-port-id', customPortId);
                                 portElement.setAttribute('data-node-id', nodeId);
-                                // Call local startConnection / endConnection calling convention
+                                // Support both mouse drag and touch drag / tap-to-connect
                                 portElement.addEventListener('mousedown', (e) => { e.stopPropagation(); startConnection(nodeId, customPortId, port.type, e, el); });
                                 portElement.addEventListener('mouseup', (e) => { e.stopPropagation(); endConnection(nodeId, customPortId, port.type, e, el); });
+                                portElement.addEventListener('touchstart', (e) => { e.stopPropagation(); startConnection(nodeId, customPortId, port.type, e, el); }, { passive: false });
                                 nodeContent.appendChild(portElement);
                             });
                         }
@@ -4175,6 +4443,7 @@ Study this example carefully.
                                 mip.global.addToSelection(nodeId);
                             }
                             if (!mip.global.selectedNodes.includes(nodeId)) mip.global.addToSelection(nodeId);
+                            if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
                             const pt = getClientXY(e);
                             isDragging = true; dragStartMouseX = pt.x; dragStartMouseY = pt.y; lastMoveEvent = pt; initialPositions = {};
                             mip.global.selectedNodes.forEach(selId => { const selNode = document.getElementById(selId); if (selNode) { initialPositions[selId] = { x: parseFloat(selNode.style.left || 0), y: parseFloat(selNode.style.top || 0) }; } });
@@ -4287,19 +4556,93 @@ Study this example carefully.
                     mip.global.initCanvasInteractions = (editorEl) => {
                         if (editorEl.dataset.interactionsBound) return;
                         editorEl.dataset.interactionsBound = '1';
+                        editorEl.style.touchAction = 'none';
                         let isInteracting = false;
                         let interactionType = null;
                         let startX = 0, startY = 0;
                         let selectionBox = null;
                         let startPanX = 0, startPanY = 0;
                         let rightDragged = false;
+                        let pinchState = null;
+
                         const getXY = (ev) => (ev.touches && ev.touches[0]) ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : { x: ev.clientX, y: ev.clientY };
+                        const getTouchPair = (touches) => {
+                            const a = touches[0], b = touches[1];
+                            return {
+                                dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+                                midX: (a.clientX + b.clientX) / 2,
+                                midY: (a.clientY + b.clientY) / 2,
+                            };
+                        };
+
+                        const getActiveTabData = () => {
+                            const tabId = editorEl.closest('.tab-content')?.getAttribute('data-content');
+                            if (!tabId) return null;
+                            const tabData = mip.data.find(d => d.id === tabId);
+                            if (!tabData) return null;
+                            if (!tabData.fill.pan) tabData.fill.pan = { x: 0, y: 0 };
+                            return tabData;
+                        };
+
+                        // Dedicated 2-finger pinch-to-zoom + simultaneous pan
+                        const pinchStart = (e) => {
+                            if (!e.touches || e.touches.length !== 2) return;
+                            e.preventDefault();
+                            isInteracting = false;
+                            if (selectionBox) { selectionBox.remove(); selectionBox = null; }
+                            const tabData = getActiveTabData();
+                            if (!tabData) return;
+                            const rect = editorEl.getBoundingClientRect();
+                            const pair = getTouchPair(e.touches);
+                            const startZoom = tabData.fill.zoom || 1;
+                            const localMidX = pair.midX - rect.left;
+                            const localMidY = pair.midY - rect.top;
+                            pinchState = {
+                                startDist: Math.max(10, pair.dist),
+                                startZoom,
+                                worldX: (localMidX - tabData.fill.pan.x) / startZoom,
+                                worldY: (localMidY - tabData.fill.pan.y) / startZoom,
+                            };
+                        };
+
+                        const pinchMove = (e) => {
+                            if (!pinchState || !e.touches || e.touches.length !== 2) return;
+                            e.preventDefault();
+                            const tabData = getActiveTabData();
+                            if (!tabData) return;
+                            const rect = editorEl.getBoundingClientRect();
+                            const pair = getTouchPair(e.touches);
+                            const scaleFactor = pair.dist / pinchState.startDist;
+                            const newZoom = Math.min(3.0, Math.max(0.25, parseFloat((pinchState.startZoom * scaleFactor).toFixed(3))));
+                            const localMidX = pair.midX - rect.left;
+                            const localMidY = pair.midY - rect.top;
+                            tabData.fill.zoom = newZoom;
+                            tabData.fill.pan.x = localMidX - pinchState.worldX * newZoom;
+                            tabData.fill.pan.y = localMidY - pinchState.worldY * newZoom;
+                            mip.global.updateCanvasTransform(editorEl);
+                        };
+
+                        const pinchEnd = (e) => {
+                            if (!pinchState) return;
+                            if (!e.touches || e.touches.length < 2) {
+                                pinchState = null;
+                            }
+                        };
+
+                        editorEl.addEventListener('touchstart', pinchStart, { passive: false });
+                        editorEl.addEventListener('touchmove', pinchMove, { passive: false });
+                        editorEl.addEventListener('touchend', pinchEnd, { passive: true });
+                        editorEl.addEventListener('touchcancel', pinchEnd, { passive: true });
 
                         const startInteract = (e) => {
+                            if (e.touches && e.touches.length >= 2) return;
                             if (e.target.closest('.zoom-controls')) return;
                             const isMiddle = e.button === 1;
                             const isRight = e.button === 2;
                             const onEmpty = !e.target.closest('.cmp-ctr') && !e.target.closest('.port') && e.target.tagName !== 'path';
+                            if (onEmpty && tapConnectStart && !e.target.closest('.qs-mobile-connect-hint')) {
+                                cancelConnection();
+                            }
                             const wantsPan = isMiddle || isRight || mip.global.isSpacePressed || mip.global.panMode || e.altKey || (Boolean(e.touches) && onEmpty);
 
                             if (!wantsPan && !onEmpty) return;
@@ -4315,17 +4658,20 @@ Study this example carefully.
 
                             if (wantsPan) {
                                 interactionType = 'pan';
-                                if (!e.shiftKey && !isRight && !isMiddle) mip.global.clearSelection();
+                                if (!e.shiftKey && !isRight && !isMiddle) {
+                                    mip.global.clearSelection();
+                                    if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
+                                }
                                 document.body.style.cursor = 'grabbing';
                                 editorEl.style.cursor = 'grabbing';
-                                const tabId = editorEl.closest('.tab-content').getAttribute('data-content');
-                                const tabData = mip.data.find(d => d.id === tabId);
-                                if (!tabData.fill.pan) tabData.fill.pan = { x: 0, y: 0 };
+                                const tabData = getActiveTabData();
+                                if (!tabData) return;
                                 startPanX = tabData.fill.pan.x;
                                 startPanY = tabData.fill.pan.y;
                             } else {
                                 interactionType = 'select';
                                 mip.global.clearSelection();
+                                if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
                                 selectionBox = document.createElement('div');
                                 selectionBox.className = 'selection-box';
                                 selectionBox.style.left = startX + 'px';
@@ -4337,7 +4683,7 @@ Study this example carefully.
                             }
 
                             const moveHandler = (ev) => {
-                                if (!isInteracting) return;
+                                if (!isInteracting || pinchState || (ev.touches && ev.touches.length >= 2)) return;
                                 if (ev.touches) ev.preventDefault();
                                 const cur = getXY(ev);
                                 const dx = cur.x - startX;
@@ -4351,8 +4697,8 @@ Study this example carefully.
                                     selectionBox.style.left = Math.min(cur.x, startX) + 'px';
                                     selectionBox.style.top = Math.min(cur.y, startY) + 'px';
                                 } else if (interactionType === 'pan') {
-                                    const tabId = editorEl.closest('.tab-content').getAttribute('data-content');
-                                    const tabData = mip.data.find(d => d.id === tabId);
+                                    const tabData = getActiveTabData();
+                                    if (!tabData) return;
                                     tabData.fill.pan.x = startPanX + dx;
                                     tabData.fill.pan.y = startPanY + dy;
                                     mip.global.updateCanvasTransform(editorEl);
@@ -4374,6 +4720,7 @@ Study this example carefully.
                                                 mip.global.addToSelection(node.id);
                                             }
                                         });
+                                        if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
                                     }
                                     selectionBox.remove();
                                     selectionBox = null;
@@ -4387,22 +4734,21 @@ Study this example carefully.
                                 document.removeEventListener('mouseup', upHandler);
                                 document.removeEventListener('touchmove', moveHandler);
                                 document.removeEventListener('touchend', upHandler);
+                                document.removeEventListener('touchcancel', upHandler);
                             };
 
                             document.addEventListener('mousemove', moveHandler);
                             document.addEventListener('mouseup', upHandler);
                             document.addEventListener('touchmove', moveHandler, { passive: false });
                             document.addEventListener('touchend', upHandler);
+                            document.addEventListener('touchcancel', upHandler);
                         };
 
                         const wheelHandler = (e) => {
                             if (e.target.closest('textarea, select, input')) return;
                             e.preventDefault();
-                            const tabId = editorEl.closest('.tab-content')?.getAttribute('data-content');
-                            if (!tabId) return;
-                            const tabData = mip.data.find(d => d.id === tabId);
+                            const tabData = getActiveTabData();
                             if (!tabData) return;
-                            if (!tabData.fill.pan) tabData.fill.pan = { x: 0, y: 0 };
                             const currentZoom = tabData.fill.zoom || 1;
                             if (e.ctrlKey || e.metaKey) {
                                 const factor = e.deltaY < 0 ? 1.1 : 0.9;
@@ -4489,19 +4835,28 @@ Study this example carefully.
                     };
                     if (mqMobile.addEventListener) mqMobile.addEventListener('change', syncSidebarBreakpoint);
                     else if (mqMobile.addListener) mqMobile.addListener(syncSidebarBreakpoint);
-                    mip.global.quickAddComponent = (componentId) => {
+                    mip.global.quickAddComponent = (componentId, clientX = null, clientY = null) => {
                         const activeTab = document.querySelector('.tab-content:not(.hidden)');
                         const editorEl = activeTab ? activeTab.querySelector('.flow-editor') : null;
                         if (!editorEl || !mip.global.addNodeToFlow) return;
                         const rect = editorEl.getBoundingClientRect();
                         const tabId = activeTab.getAttribute('data-content');
                         const existingCount = activeTab.querySelectorAll('.cmp-ctr').length;
-                        const offset = (existingCount % 6) * 28 - 56;
+                        const offset = (existingCount % 5) * 26 - 52;
+                        const dropX = typeof clientX === 'number' ? clientX : (rect.left + rect.width / 2 + offset);
+                        const dropY = typeof clientY === 'number' ? clientY : (rect.top + rect.height / 2 + offset);
                         if (tabId && mip.global.saveHistory) mip.global.saveHistory(tabId);
-                        mip.global.addNodeToFlow({ componentId }, rect.left + rect.width / 2 + offset, rect.top + rect.height / 2 + offset, editorEl);
+                        const added = mip.global.addNodeToFlow({ componentId }, dropX, dropY, editorEl);
+                        if (added && added.id) {
+                            mip.global.clearSelection();
+                            mip.global.addToSelection(added.id);
+                            if (window.QulasExt?.syncMobileSelectionBar) window.QulasExt.syncMobileSelectionBar();
+                        }
+                        if (window.QulasExt?.scheduleWorkspaceSave) window.QulasExt.scheduleWorkspaceSave();
                         if (window.innerWidth < 768) {
                             const sidebar = document.getElementById('sidebar-container');
                             if (sidebar && !sidebar.classList.contains('collapsed')) mip.global.toggleSidebar();
+                            if (window.QulasExt?.toast) window.QulasExt.toast('Komponen ditambahkan ke kanvas.', 'success');
                         }
                     };
                     return { style: ` .sidebar-container { transition: all 0.3s ease; overflow: hidden; } .sidebar-container.collapsed { width: 0 !important; border-right: none !important; padding: 0 !important; margin: 0 !important; } #sidebar-toggle { transition: all 0.3s ease; } .sidebar-container.collapsed + #sidebar-toggle { left: 0; transform: translateX(0) translateY(-50%); box-shadow: 2px 0 5px rgba(0,0,0,0.1); } .sidebar-container:not(.collapsed) + #sidebar-toggle { transform: translateX(-50%) translateY(-50%); } .sidebar-container.collapsed + #sidebar-toggle #toggle-icon { transform: rotate(180deg); } .sidebar-container:not(.collapsed) + #sidebar-toggle #toggle-icon { transform: rotate(0); } `, template: `<div class="relative flex shrink-0"><div id="sidebar-container" class="sidebar-container ${startCollapsed} w-64 bg-white border-r border-${mip.theme?.set || 'indigo'}-200 transition-all duration-300"><div class="p-4 border-b border-${mip.theme?.set || 'indigo'}-200"><div class="sidebar-search "><input type="text" id="component-search" placeholder="Search components..." class="capitalize w-full px-3 py-2 text-sm border border-${mip.theme?.set || 'indigo'}-500 bg-${mip.theme?.set || 'indigo'}-50 text-${mip.theme?.set || 'indigo'}-500 placeholder:text-${mip.theme?.set || 'indigo'}-300 rounded-lg focus:border-${mip.theme?.set || 'indigo'}-400 focus:outline-none" autocomplete="off" oninput="mip4U.global.searchComponents(event)"></div><p class="text-[10px] text-slate-400 mt-2 md:hidden">Tap component to add to canvas</p></div><div id="components-wrapper" class="overflow-y-auto h-[calc(100vh-130px)]"> ${mip.initComponents()} </div></div><button onclick="mip4U.global.toggleSidebar()" id="sidebar-toggle" aria-label="Toggle Sidebar" class="absolute ${startCollapsed ? 'left-0' : 'left-64'} top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-${mip.theme?.set || 'indigo'}-200 shadow-md flex items-center justify-center z-20 transition-all duration-300 hover:bg-${mip.theme?.set || 'indigo'}-50 transform hover:scale-110"><svg id="toggle-icon" class="w-4 h-4 text-${mip.theme?.set || 'indigo'}-500 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg></button></div>`, script: {} }
@@ -4939,11 +5294,7 @@ Study this example carefully.
                             el.setAttribute("onDragStart", "mip4U.cmpDragStart(event)");
                             el.setAttribute("onDragEnd", "mip4U.cmpDragEnd(event)");
                             el.setAttribute("ondblclick", `mip4U.global.quickAddComponent('${item.id}')`);
-                            el.addEventListener('click', () => {
-                                if (window.innerWidth < 768 && this.global.quickAddComponent) {
-                                    this.global.quickAddComponent(item.id);
-                                }
-                            });
+                            el.setAttribute("onclick", `if(window.innerWidth<768 && !event.target.closest('.qs-comp-actions') && !window._qsDidTouchDragComp){mip4U.global.quickAddComponent('${item.id}');}`);
 
                             let icon = document.createElement('div');
                             icon.className = `w-5 h-5 text-${this.theme?.set || 'indigo'}-500`;
