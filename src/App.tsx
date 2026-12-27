@@ -15,6 +15,9 @@ import {
 } from './lib/marketplaceService';
 import { AuthModal } from './components/AuthModal';
 import { MarketplaceModal } from './components/MarketplaceModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallBanner, PWAInstallGuideModal } from './components/PWAInstallButton';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import type {
   MarketplaceItem,
   QulasExportSnapshot,
@@ -66,10 +69,25 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketTab, setMarketTab] = useState<'browse' | 'publish' | 'library'>('browse');
+  const [pwaDismissed, setPwaDismissed] = useState(false);
+  const [pwaGuideOpen, setPwaGuideOpen] = useState(false);
+  const pwa = usePWAInstall();
 
   const postToQulas = useCallback((payload: Record<string, any>) => {
     iframeRef.current?.contentWindow?.postMessage(payload, '*');
   }, []);
+
+  useEffect(() => {
+    if (!qulasReadyRef.current) return;
+    postToQulas({
+      type: 'QULAS_PWA_STATE',
+      state: {
+        canInstall: pwa.canInstall,
+        isIOS: pwa.isIOS,
+        isStandalone: pwa.isStandalone,
+      },
+    });
+  }, [pwa.canInstall, pwa.isIOS, pwa.isStandalone, postToQulas]);
 
   const syncAISettingsForState = useCallback(
     async (profile: UserProfile | null) => {
@@ -206,6 +224,19 @@ export default function App() {
         postToQulas({ type: 'QULAS_SET_USER', user: userRef.current });
         void loadWorkspaceForState(userRef.current, false);
         void syncAISettingsForState(userRef.current);
+        postToQulas({
+          type: 'QULAS_PWA_STATE',
+          state: {
+            canInstall: pwa.canInstall,
+            isIOS: pwa.isIOS,
+            isStandalone: pwa.isStandalone,
+          },
+        });
+      } else if (msg.type === 'QULAS_TRIGGER_PWA_INSTALL') {
+        const res = await pwa.install();
+        if (res === 'ios' || res === 'unavailable') {
+          setPwaGuideOpen(true);
+        }
       } else if (msg.type === 'QULAS_SAVE_AI_SETTINGS' && msg.settings) {
         const activeUser = userRef.current;
         if (activeUser && (!msg.uid || msg.uid === activeUser.uid)) {
@@ -289,7 +320,7 @@ export default function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState]);
+  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState, pwa]);
 
   const requestExportSnapshot = useCallback((): Promise<QulasExportSnapshot> => {
     return new Promise((resolve, reject) => {
@@ -335,6 +366,7 @@ export default function App() {
         ref={iframeRef}
         src="/qulas.html"
         title="AQULAS - Flow Logic & Marketplace"
+        allow="autoplay; clipboard-write"
         className="w-full h-full border-0 block"
       />
 
@@ -366,6 +398,21 @@ export default function App() {
           />
         </>
       )}
+
+      <OfflineIndicator />
+
+      <PWAInstallBanner
+        pwa={pwa}
+        dismissed={pwaDismissed}
+        onDismiss={() => setPwaDismissed(true)}
+        onOpenIOSGuide={() => setPwaGuideOpen(true)}
+      />
+
+      <PWAInstallGuideModal
+        open={pwaGuideOpen}
+        isIOS={pwa.isIOS}
+        onClose={() => setPwaGuideOpen(false)}
+      />
     </main>
   );
 }

@@ -1166,57 +1166,249 @@
         }
       };
 
+      QulasExt.aiStreamState = {
+        running: false,
+        logs: [],
+        rawText: '',
+        chars: 0,
+        chunks: 0,
+        elapsedMs: 0,
+        view: 'stream', // 'stream' | 'log'
+        abortCtrl: null,
+        timerId: null,
+        startedAt: 0,
+        lastResultMode: null,
+        lastResultSummary: '',
+      };
+
+      const isStreamPrefOn = () => {
+        try { return localStorage.getItem('qs_ai_stream_mode') !== '0'; } catch (e) { return true; }
+      };
+      const isAutoClosePrefOn = () => {
+        try { return localStorage.getItem('qs_ai_auto_close') === '1'; } catch (e) { return false; }
+      };
+
+      QulasExt.appendAIStreamLog = (message, level = 'info') => {
+        const st = QulasExt.aiStreamState;
+        const sec = st.startedAt ? ((Date.now() - st.startedAt) / 1000).toFixed(1) : '0.0';
+        st.logs.push({ sec, level, message });
+        if (st.logs.length > 160) st.logs.shift();
+        QulasExt.renderAIStreamPanel();
+      };
+
+      QulasExt.setAIStreamView = (view) => {
+        QulasExt.aiStreamState.view = view === 'log' ? 'log' : 'stream';
+        QulasExt.renderAIStreamPanel();
+      };
+
+      QulasExt.clearAIStreamLog = () => {
+        const st = QulasExt.aiStreamState;
+        st.logs = [];
+        st.rawText = '';
+        st.chars = 0;
+        st.chunks = 0;
+        st.elapsedMs = 0;
+        st.lastResultSummary = '';
+        QulasExt.renderAIStreamPanel();
+      };
+
+      QulasExt.copyAIStreamOutput = async () => {
+        const st = QulasExt.aiStreamState;
+        const text = st.view === 'log'
+          ? st.logs.map((l) => `[+${l.sec}s] ${l.message}`).join('\n')
+          : (st.rawText || st.logs.map((l) => `[+${l.sec}s] ${l.message}`).join('\n'));
+        if (!text) return QulasExt.toast('Belum ada log/output untuk disalin.', 'info');
+        try {
+          await navigator.clipboard.writeText(text);
+          QulasExt.toast('Log streaming disalin.', 'success');
+        } catch (e) {
+          QulasExt.toast('Gagal menyalin log.', 'error');
+        }
+      };
+
+      QulasExt.stopAIGenerate = () => {
+        const st = QulasExt.aiStreamState;
+        if (st.abortCtrl) {
+          try { st.abortCtrl.abort(); } catch (e) {}
+          st.abortCtrl = null;
+        }
+        QulasExt.appendAIStreamLog('Proses streaming dihentikan oleh pengguna.', 'warn');
+      };
+
+      QulasExt.renderAIStreamPanel = () => {
+        const panel = document.getElementById('qs-ai-stream-panel');
+        if (!panel) return;
+        const st = QulasExt.aiStreamState;
+        const hasContent = st.running || st.logs.length > 0 || st.rawText.length > 0;
+        panel.classList.toggle('hidden', !hasContent);
+        if (!hasContent) return;
+
+        const dot = document.getElementById('qs-ai-stream-dot');
+        const label = document.getElementById('qs-ai-stream-label');
+        const meta = document.getElementById('qs-ai-stream-meta');
+        const output = document.getElementById('qs-ai-stream-output');
+        const tabRaw = document.getElementById('qs-ai-logtab-raw');
+        const tabLog = document.getElementById('qs-ai-logtab-log');
+        const doneBar = document.getElementById('qs-ai-done-bar');
+
+        if (dot) {
+          const lastLevel = st.logs[st.logs.length - 1]?.level || 'info';
+          dot.className = st.running
+            ? 'qs-stream-dot running'
+            : (lastLevel === 'error' ? 'qs-stream-dot error' : (lastLevel === 'success' ? 'qs-stream-dot done' : 'qs-stream-dot idle'));
+        }
+        if (label) {
+          label.textContent = st.running
+            ? 'Streaming Live...'
+            : (st.lastResultSummary ? 'Selesai' : 'Log Streaming');
+        }
+        if (meta) {
+          const secVal = st.running && st.startedAt
+            ? ((Date.now() - st.startedAt) / 1000).toFixed(1)
+            : (st.elapsedMs / 1000).toFixed(1);
+          meta.textContent = `${secVal}s · ${st.chars.toLocaleString('id-ID')} kar · ${st.chunks} chunk`;
+        }
+        if (tabRaw && tabLog) {
+          tabRaw.classList.toggle('active', st.view === 'stream');
+          tabLog.classList.toggle('active', st.view === 'log');
+        }
+        if (output) {
+          const nearBottom = (output.scrollHeight - output.scrollTop - output.clientHeight) < 80;
+          if (st.view === 'log') {
+            output.innerHTML = st.logs.length
+              ? st.logs.map((l) => `<div class="qs-slog-line qs-slog-${l.level}"><span class="qs-slog-time">+${l.sec}s</span><span>${QulasExt.escapeHtml(l.message)}</span></div>`).join('')
+              : '<div class="qs-slog-line qs-slog-muted">Menunggu log...</div>';
+          } else {
+            const preview = st.rawText
+              ? (st.rawText.length > 24000 ? '...(awal dipotong untuk performa)...\n' + st.rawText.slice(-24000) : st.rawText)
+              : (st.logs[st.logs.length - 1]?.message || 'Menunggu respons token pertama...');
+            output.innerHTML = `<pre class="qs-stream-pre">${QulasExt.escapeHtml(preview)}${st.running ? '<span class="qs-stream-cursor"></span>' : ''}</pre>`;
+          }
+          if (nearBottom || st.running) output.scrollTop = output.scrollHeight;
+        }
+        if (doneBar) {
+          if (!st.running && st.lastResultSummary) {
+            doneBar.classList.remove('hidden');
+            const msgEl = doneBar.querySelector('#qs-ai-done-text');
+            const openBtn = doneBar.querySelector('#qs-ai-done-open');
+            if (msgEl) msgEl.textContent = st.lastResultSummary;
+            if (openBtn) {
+              openBtn.textContent = st.lastResultMode === 'component' ? 'Buka Daftar Komponen' : 'Lihat di Kanvas';
+            }
+          } else {
+            doneBar.classList.add('hidden');
+          }
+        }
+      };
+
+      QulasExt.openLastAIResult = () => {
+        const modal = document.getElementById('qs-ai-studio-modal');
+        if (modal) modal.classList.add('hidden');
+        if (QulasExt.aiStreamState.lastResultMode === 'component') {
+          mip.global.toggleStagingModal(true);
+        }
+      };
+
       QulasExt.openAIStudio = (mode = 'component') => {
         let modal = document.getElementById('qs-ai-studio-modal');
         if (!modal) {
           modal = document.createElement('div');
           modal.id = 'qs-ai-studio-modal';
-          modal.className = 'fixed inset-0 z-[10500] hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4';
+          modal.className = 'fixed inset-0 z-[10500] hidden bg-slate-950/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4';
           modal.innerHTML = `
-            <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
-              <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div class="qs-ai-sheet bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-2xl rounded-t-2xl md:rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100 flex flex-col max-h-[94dvh]">
+              <div class="px-4 md:px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
                 <div class="min-w-0">
-                  <h3 class="text-base font-bold">AQULAS AI Architect</h3>
-                  <p id="qs-ai-studio-subtitle" class="text-xs text-slate-500 dark:text-slate-400 truncate">Buat komponen kustom atau seluruh flow otomatis</p>
+                  <h3 class="text-sm md:text-base font-bold truncate">AQULAS AI Architect</h3>
+                  <p id="qs-ai-studio-subtitle" class="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 truncate">Buat komponen kustom atau seluruh flow otomatis</p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" id="qs-ai-active-prov-btn" onclick="QulasExt.openAISettingsModal('text')" class="qs-aip-trigger-btn" title="Pilih atau kelola Text &amp; Code AI Provider">⚙ AI Provider</button>
-                  <button onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 dark:hover:text-white text-lg px-2">✕</button>
+                  <button type="button" id="qs-ai-active-prov-btn" onclick="QulasExt.openAISettingsModal('text')" class="qs-aip-trigger-btn" title="Pilih atau kelola Text &amp; Code AI Provider">⚙ AI</button>
+                  <button type="button" onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 dark:hover:text-white text-lg w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
                 </div>
               </div>
-              <div class="p-6 space-y-4">
+              <div class="p-4 md:p-5 space-y-3.5 overflow-y-auto flex-1">
                 <div class="flex gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
                   <button type="button" id="qs-ai-tab-comp" onclick="QulasExt.setAIMode('component')">Komponen</button>
                   <button type="button" id="qs-ai-tab-flow" onclick="QulasExt.setAIMode('flow')">Flow (Otomasi)</button>
                 </div>
-                <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-2">
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Bahasa Output</label>
-                    <select id="qs-ai-lang" class="text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-slate-50 dark:bg-slate-800">
-                      <option value="id">Bahasa Indonesia</option>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Bahasa</label>
+                    <select id="qs-ai-lang" class="text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800">
+                      <option value="id">Indonesia</option>
                       <option value="en">English</option>
                     </select>
                   </div>
-                  <button type="button" onclick="QulasExt.openAISettingsModal('text')" class="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline">Ganti / Atur Provider Text &amp; Code →</button>
+                  <div class="flex items-center gap-3 flex-wrap">
+                    <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                      <input type="checkbox" id="qs-ai-stream-toggle" class="rounded accent-sky-600" />
+                      <span>Mode Streaming</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+                      <input type="checkbox" id="qs-ai-autoclose-toggle" class="rounded accent-sky-600" />
+                      <span>Tutup otomatis</span>
+                    </label>
+                  </div>
                 </div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Deskripsi</label>
-                  <textarea id="qs-ai-prompt" rows="5" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm focus:outline-sky-500 resize-none"></textarea>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Deskripsi</label>
+                    <button type="button" onclick="QulasExt.openAISettingsModal('text')" class="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline">Atur Provider →</button>
+                  </div>
+                  <textarea id="qs-ai-prompt" rows="3" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm focus:outline-sky-500 resize-none"></textarea>
                 </div>
+
                 <div id="qs-ai-status" class="hidden text-xs rounded-lg px-3 py-2 border"></div>
-                <div class="flex items-center justify-end gap-2 pt-1">
-                  <button type="button" onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">Batal</button>
-                  <button type="button" id="qs-ai-submit" onclick="QulasExt.runAIGenerate()" class="px-5 py-2 text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-lg shadow-sm">Generate Components</button>
+
+                <!-- Live Streaming Log Viewer -->
+                <div id="qs-ai-stream-panel" class="hidden qs-stream-panel">
+                  <div class="qs-stream-head">
+                    <div class="qs-stream-title">
+                      <span id="qs-ai-stream-dot" class="qs-stream-dot idle"></span>
+                      <span id="qs-ai-stream-label">Log Streaming</span>
+                      <span id="qs-ai-stream-meta" class="qs-stream-meta">0.0s · 0 kar · 0 chunk</span>
+                    </div>
+                    <div class="qs-stream-actions">
+                      <button type="button" id="qs-ai-logtab-raw" class="qs-stream-tab active" onclick="QulasExt.setAIStreamView('stream')">Live</button>
+                      <button type="button" id="qs-ai-logtab-log" class="qs-stream-tab" onclick="QulasExt.setAIStreamView('log')">Event</button>
+                      <button type="button" class="qs-stream-mini-btn" onclick="QulasExt.copyAIStreamOutput()" title="Salin output/log">Salin</button>
+                      <button type="button" class="qs-stream-mini-btn" onclick="QulasExt.clearAIStreamLog()" title="Bersihkan log">Hapus</button>
+                    </div>
+                  </div>
+                  <div id="qs-ai-stream-output" class="qs-stream-output"></div>
                 </div>
+
+                <div id="qs-ai-done-bar" class="hidden qs-ai-done-bar">
+                  <span id="qs-ai-done-text">Hasil siap digunakan.</span>
+                  <button type="button" id="qs-ai-done-open" onclick="QulasExt.openLastAIResult()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0">Lihat Hasil</button>
+                </div>
+              </div>
+              <div class="px-4 md:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 flex items-center justify-end gap-2 shrink-0">
+                <button type="button" id="qs-ai-stop" onclick="QulasExt.stopAIGenerate()" class="hidden px-3.5 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg">Stop</button>
+                <button type="button" onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">Tutup</button>
+                <button type="button" id="qs-ai-submit" onclick="QulasExt.runAIGenerate()" class="px-4 md:px-5 py-2 text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-lg shadow-sm">Generate Components</button>
               </div>
             </div>
           `;
           document.body.appendChild(modal);
+
+          const streamToggle = modal.querySelector('#qs-ai-stream-toggle');
+          streamToggle.checked = isStreamPrefOn();
+          streamToggle.addEventListener('change', () => {
+            try { localStorage.setItem('qs_ai_stream_mode', streamToggle.checked ? '1' : '0'); } catch (e) {}
+          });
+          const autoCloseToggle = modal.querySelector('#qs-ai-autoclose-toggle');
+          autoCloseToggle.checked = isAutoClosePrefOn();
+          autoCloseToggle.addEventListener('change', () => {
+            try { localStorage.setItem('qs_ai_auto_close', autoCloseToggle.checked ? '1' : '0'); } catch (e) {}
+          });
         }
         QulasExt.syncAIProviderBadges();
         QulasExt.setAIMode(mode);
-        const st = document.getElementById('qs-ai-status');
-        if (st) st.classList.add('hidden');
+        const stEl = document.getElementById('qs-ai-status');
+        if (stEl) stEl.classList.add('hidden');
+        QulasExt.renderAIStreamPanel();
         modal.classList.remove('hidden');
       };
 
@@ -1228,8 +1420,13 @@
         const langEl = document.getElementById('qs-ai-lang');
         const statusEl = document.getElementById('qs-ai-status');
         const btn = document.getElementById('qs-ai-submit');
+        const stopBtn = document.getElementById('qs-ai-stop');
+        const streamToggle = document.getElementById('qs-ai-stream-toggle');
+        const autoCloseToggle = document.getElementById('qs-ai-autoclose-toggle');
         const prompt = (promptEl?.value || '').trim();
         const language = langEl?.value || 'id';
+        const useStream = streamToggle ? streamToggle.checked : isStreamPrefOn();
+        const autoClose = autoCloseToggle ? autoCloseToggle.checked : isAutoClosePrefOn();
 
         if (!prompt) {
           QulasExt.toast('Tulis deskripsi terlebih dahulu.', 'error');
@@ -1237,13 +1434,42 @@
         }
         const textProv = QulasExt.getActiveTextProvider ? QulasExt.getActiveTextProvider() : { id: 'gemini', type: 'gemini', name: 'Gemini', model: 'gemini-helium' };
         const provLabel = `${textProv.name || textProv.id} · ${textProv.model || ''}`;
+        const st = QulasExt.aiStreamState;
+        if (st.abortCtrl) {
+          try { st.abortCtrl.abort(); } catch (e) {}
+        }
+        if (st.timerId) {
+          clearInterval(st.timerId);
+          st.timerId = null;
+        }
+
+        const abortCtrl = new AbortController();
+        st.running = true;
+        st.logs = [];
+        st.rawText = '';
+        st.chars = 0;
+        st.chunks = 0;
+        st.elapsedMs = 0;
+        st.startedAt = Date.now();
+        st.abortCtrl = abortCtrl;
+        st.lastResultMode = QulasExt.aiMode;
+        st.lastResultSummary = '';
+        st.view = useStream ? 'stream' : 'log';
+
+        st.timerId = setInterval(() => {
+          if (!st.running) return;
+          const meta = document.getElementById('qs-ai-stream-meta');
+          if (meta) {
+            const secVal = ((Date.now() - st.startedAt) / 1000).toFixed(1);
+            meta.textContent = `${secVal}s · ${st.chars.toLocaleString('id-ID')} kar · ${st.chunks} chunk`;
+          }
+        }, 120);
+
         btn.disabled = true;
-        btn.textContent = 'Generating...';
-        statusEl.className = 'text-xs rounded-lg px-3 py-2 border border-sky-300 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300';
-        statusEl.textContent = QulasExt.aiMode === 'component'
-          ? `Sedang merancang komponen dengan ${textProv.name}...`
-          : `Sedang merancang flow dan koneksi dengan ${textProv.name}...`;
-        statusEl.classList.remove('hidden');
+        btn.textContent = useStream ? 'Streaming...' : 'Generating...';
+        if (stopBtn) stopBtn.classList.remove('hidden');
+        statusEl.classList.add('hidden');
+        QulasExt.appendAIStreamLog(`Memulai generate ${QulasExt.aiMode === 'component' ? 'komponen' : 'flow'} via ${provLabel} (${useStream ? 'Streaming SSE' : 'JSON Standard'})...`, 'info');
 
         try {
           const isGemini = textProv.type === 'gemini';
@@ -1253,17 +1479,46 @@
             try { parsedExtra = QulasExt.parseExtraBodySafe(textProv.extraBody); } catch (e) { throw new Error('Extra JSON Body pada provider tidak valid.'); }
             customProvPayload = { ...textProv, extraBody: parsedExtra };
           }
+
+          const streamCallbacks = {
+            signal: abortCtrl.signal,
+            onStatus: (info) => {
+              if (info?.message) QulasExt.appendAIStreamLog(info.message, 'info');
+            },
+            onDelta: (piece, meta) => {
+              st.rawText += piece;
+              st.chars = meta?.chars ?? st.rawText.length;
+              st.chunks = meta?.chunks ?? (st.chunks + 1);
+              st.elapsedMs = meta?.elapsedMs ?? (Date.now() - st.startedAt);
+              QulasExt.renderAIStreamPanel();
+            },
+          };
+
+          let data;
           if (QulasExt.aiMode === 'component') {
             const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, language, model: textProv.model, apiKey }
-              : { mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } };
-            const data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
-              isGemini
-                ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, model: textProv.model, apiKey })
-                : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } })
-            ));
+              ? { prompt, language, model: textProv.model, apiKey, stream: useStream }
+              : { mode: 'component', prompt, language, stream: useStream, provider: { ...customProvPayload, apiKey } };
+
+            if (useStream) {
+              data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextStream({ mode: 'component', prompt, language, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+              ));
+            } else {
+              data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } })
+              ));
+              st.rawText = JSON.stringify(data, null, 2);
+              st.chars = st.rawText.length;
+              st.chunks = 1;
+            }
+
             const comps = Array.isArray(data.components) ? data.components : [data];
             comps.forEach((c) => {
               if (c.icon) c.icon = QulasExt.normalizeSvgTo24(c.icon).svg;
@@ -1273,12 +1528,17 @@
               if (!state.stagedExamples) state.stagedExamples = [];
               state.stagedExamples.push(data.example);
             }
-            document.getElementById('qs-ai-studio-modal').classList.add('hidden');
-            // Ensure component editor & staging drawer are visible so user can inspect 1-by-1
-            mip.global.toggleStagingModal(true);
-            QulasExt.toast(`${comps.length} komponen berhasil dibuat (${provLabel})! Buka View / Edit satu per satu.`, 'success');
+            st.elapsedMs = Date.now() - st.startedAt;
+            st.lastResultMode = 'component';
+            st.lastResultSummary = `${comps.length} komponen siap ditinjau (${provLabel}).`;
+            st.running = false;
+            QulasExt.appendAIStreamLog(`✓ Selesai! ${comps.length} komponen berhasil di-parse dan masuk ke Staging List.`, 'success');
+            QulasExt.toast(`${comps.length} komponen berhasil dibuat (${provLabel})!`, 'success');
+            if (autoClose) {
+              document.getElementById('qs-ai-studio-modal').classList.add('hidden');
+              mip.global.toggleStagingModal(true);
+            }
           } else {
-            // Build palette summary from current sidebar components
             const palette = [];
             const dummyMip = { theme: mip4U.theme || { set: 'sky' }, createUUID: () => 't', emit: () => {}, global: {} };
             (mip4U.components || []).forEach((grp) => {
@@ -1299,24 +1559,57 @@
             const endpoint = isGemini ? '/api/gemini/generate-flow' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, palette, language, model: textProv.model, apiKey }
-              : { mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } };
-            const data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
-              isGemini
-                ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey })
-                : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } })
-            ));
+              ? { prompt, palette, language, model: textProv.model, apiKey, stream: useStream }
+              : { mode: 'flow', prompt, palette, language, stream: useStream, provider: { ...customProvPayload, apiKey } };
+
+            if (useStream) {
+              data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextStream({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+              ));
+            } else {
+              data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } })
+              ));
+              st.rawText = JSON.stringify(data, null, 2);
+              st.chars = st.rawText.length;
+              st.chunks = 1;
+            }
 
             QulasExt.applyGeneratedFlow(data, language);
-            document.getElementById('qs-ai-studio-modal').classList.add('hidden');
+            st.elapsedMs = Date.now() - st.startedAt;
+            st.lastResultMode = 'flow';
+            st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" berhasil dipasang di kanvas.`;
+            st.running = false;
+            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${(data.nodes || []).length} node, ${(data.connections || []).length} koneksi) dipasang ke kanvas.`, 'success');
             QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat (${provLabel})!`, 'success');
+            if (autoClose) {
+              document.getElementById('qs-ai-studio-modal').classList.add('hidden');
+            }
           }
         } catch (err) {
+          st.running = false;
+          st.elapsedMs = Date.now() - st.startedAt;
+          const isAbort = err?.name === 'AbortError';
+          const errMsg = isAbort ? 'Streaming dibatalkan.' : (err?.message || 'Terjadi kesalahan saat generate.');
+          QulasExt.appendAIStreamLog(isAbort ? errMsg : `✕ Error: ${errMsg}`, isAbort ? 'warn' : 'error');
           statusEl.className = 'text-xs rounded-lg px-3 py-2 border border-red-300 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300';
-          statusEl.textContent = err.message || 'Terjadi kesalahan saat generate.';
+          statusEl.textContent = errMsg;
+          statusEl.classList.remove('hidden');
         } finally {
+          st.running = false;
+          st.abortCtrl = null;
+          if (st.timerId) {
+            clearInterval(st.timerId);
+            st.timerId = null;
+          }
           btn.disabled = false;
+          if (stopBtn) stopBtn.classList.add('hidden');
           QulasExt.setAIMode(QulasExt.aiMode);
+          QulasExt.renderAIStreamPanel();
         }
       };
     },
@@ -1766,9 +2059,9 @@
             name: 'Kenari TTS',
             type: 'openai_tts',
             model: 'gemini-3-8-flash-lite-tts',
-            voice: 'alloy',
+            voice: 'Kore',
             language: 'id-ID',
-            responseFormat: 'mp3',
+            responseFormat: 'wav',
             apiKey: '',
             baseUrl: 'https://kenari.id/v1',
             endpointPath: '/audio/speech',
@@ -1791,6 +2084,14 @@
           next.baseUrl = 'https://kenari.id/v1';
           if (!isTts && next.model === 'kenari-coder') next.model = 'glm-4-7-flash:free';
           if (isTts && next.model === 'kenari-tts') next.model = 'gemini-3-8-flash-lite-tts';
+        }
+        if (isTts && next.type === 'openai_tts' && /gemini.*tts/i.test(String(next.model || ''))) {
+          if (!next.responseFormat || String(next.responseFormat).toLowerCase() === 'mp3') {
+            next.responseFormat = 'wav';
+          }
+          if (!next.voice || String(next.voice).toLowerCase() === 'alloy') {
+            next.voice = 'Kore';
+          }
         }
         return next;
       };
@@ -1926,6 +2227,223 @@
       return text;
     },
 
+    async callAIStreamEndpoint(endpoint, body, opts = {}, directFallbackStreamFn = null) {
+      const { onStatus, onDelta, signal } = opts;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
+        body: JSON.stringify(body),
+        signal,
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if ((res.status === 404 || res.status === 405 || (!ct.includes('application/json') && !ct.includes('text/event-stream'))) && typeof directFallbackStreamFn === 'function') {
+        if (onStatus) onStatus({ stage: 'fallback', message: 'Backend API tidak tersedia — beralih ke streaming langsung dari browser...' });
+        return await directFallbackStreamFn();
+      }
+      if (!res.ok) {
+        let errText = 'Permintaan AI gagal.';
+        try {
+          const j = await res.json();
+          errText = j?.error || errText;
+        } catch (e) {}
+        throw new Error(errText);
+      }
+      if (!ct.includes('text/event-stream') || !res.body) {
+        const data = await res.json();
+        const raw = JSON.stringify(data, null, 2);
+        if (onStatus) onStatus({ stage: 'fallback', message: 'Server mengembalikan respons JSON penuh.' });
+        if (onDelta) onDelta(raw, { chars: raw.length, chunks: 1 });
+        return data;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentEvent = 'message';
+      let doneData = null;
+      let streamError = null;
+
+      const handleBlock = (block) => {
+        const lines = block.split(/\r?\n/);
+        let evName = currentEvent || 'message';
+        const dataLines = [];
+        for (const line of lines) {
+          if (line.startsWith('event:')) evName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) return;
+        const rawData = dataLines.join('\n');
+        let parsed = null;
+        try { parsed = JSON.parse(rawData); } catch (e) { return; }
+        if (evName === 'status' && onStatus) onStatus(parsed);
+        else if (evName === 'delta' && onDelta && parsed?.text) onDelta(parsed.text, parsed);
+        else if (evName === 'done') doneData = parsed?.data ?? parsed;
+        else if (evName === 'error') streamError = parsed?.error || 'Streaming AI gagal.';
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() || '';
+        for (const part of parts) {
+          if (part.trim()) handleBlock(part);
+        }
+        if (streamError) break;
+      }
+      if (buffer.trim() && !streamError) handleBlock(buffer);
+      if (streamError) throw new Error(streamError);
+      if (doneData === null) throw new Error('Stream berakhir tanpa data JSON hasil.');
+      return doneData;
+    },
+
+    async directCustomTextStream({ mode, prompt, language, palette, provider }, opts = {}) {
+      const { onStatus, onDelta, signal } = opts;
+      const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
+      const ep = String(provider?.endpointPath || '/chat/completions').trim();
+      const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
+      if (!/^https?:\/\//i.test(fullUrl)) throw new Error('Base URL provider tidak valid.');
+      const model = String(provider?.model || '').trim();
+      if (!model) throw new Error('Nama model provider wajib diisi.');
+      const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' };
+      const token = String(provider?.apiKey || '').trim();
+      if (token) {
+        const hk = String(provider?.authHeader || 'Authorization').trim() || 'Authorization';
+        const hp = provider?.authPrefix === undefined ? 'Bearer ' : String(provider.authPrefix);
+        headers[hk] = `${hp}${token}`;
+      }
+      let systemInstruction = 'Return STRICT JSON only.';
+      let userPrompt = prompt || '';
+      if (mode === 'component') {
+        systemInstruction = this.getComponentSystemInstruction();
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'flow') {
+        systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      }
+      if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung ${model}...` });
+      const upstream = await fetch(fullUrl, {
+        method: 'POST',
+        headers,
+        signal,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: typeof provider?.temperature === 'number' ? provider.temperature : 0.6,
+          ...(provider?.extraBody && typeof provider.extraBody === 'object' ? provider.extraBody : {}),
+          stream: true,
+        }),
+      });
+      if (!upstream.ok) {
+        const rawErr = await upstream.text().catch(() => '');
+        throw new Error(`Provider error (${upstream.status}): ${rawErr.slice(0, 240)}`);
+      }
+      const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('text/event-stream') || !upstream.body) {
+        const rawText = await upstream.text();
+        const data = JSON.parse(rawText);
+        const content = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.content ?? '';
+        const str = typeof content === 'string' ? content : JSON.stringify(content);
+        if (onDelta && str) onDelta(str, { chars: str.length, chunks: 1 });
+        return JSON.parse(this.extractJsonLoose(str));
+      }
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let fullText = '';
+      let chunks = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payloadStr = trimmed.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const evt = JSON.parse(payloadStr);
+            const piece = evt?.choices?.[0]?.delta?.content ?? evt?.delta?.text ?? '';
+            if (piece) {
+              if (chunks === 0 && onStatus) onStatus({ stage: 'streaming', message: `Menerima stream token pertama dari ${model}...` });
+              fullText += piece;
+              chunks += 1;
+              if (onDelta) onDelta(piece, { chars: fullText.length, chunks });
+            }
+          } catch (e) {}
+        }
+      }
+      if (onStatus) onStatus({ stage: 'parse', message: `Memvalidasi JSON (${fullText.length} karakter, ${chunks} chunk)...` });
+      return JSON.parse(this.extractJsonLoose(fullText));
+    },
+
+    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey }, opts = {}) {
+      const { onStatus, onDelta, signal } = opts;
+      const key = String(apiKey || '').trim();
+      if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
+      const targetModel = /^gemini-[a-z0-9._-]+$/i.test(String(model || '').trim()) ? String(model).trim() : 'gemini-2.5-flash';
+      let systemText = 'Return STRICT JSON only.';
+      let userText = prompt || '';
+      if (mode === 'component') {
+        systemText = this.getComponentSystemInstruction();
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'flow') {
+        systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+      }
+      if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung Gemini (${targetModel})...` });
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemText }] },
+          contents: [{ role: 'user', parts: [{ text: userText }] }],
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.error?.message || 'Gagal menghubungi Gemini API.');
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let fullText = '';
+      let chunks = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payloadStr = trimmed.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const evt = JSON.parse(payloadStr);
+            const piece = evt?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            if (piece) {
+              if (chunks === 0 && onStatus) onStatus({ stage: 'streaming', message: 'Menerima stream token pertama dari Gemini...' });
+              fullText += piece;
+              chunks += 1;
+              if (onDelta) onDelta(piece, { chars: fullText.length, chunks });
+            }
+          } catch (e) {}
+        }
+      }
+      if (onStatus) onStatus({ stage: 'parse', message: `Memvalidasi JSON (${fullText.length} karakter, ${chunks} chunk)...` });
+      return JSON.parse(this.extractJsonLoose(fullText));
+    },
+
     async callAIJsonEndpoint(endpoint, body, directFallbackFn) {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -1961,7 +2479,7 @@
         systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
         userPrompt = 'Ping';
       } else if (mode === 'component') {
-        systemInstruction = 'You are an AQULAS Flow Studio component architect. Return STRICT JSON { "components": [ { "name": "...", "description": "...", "icon": "<svg ...>", "template": "...", "style": "", "state": {}, "ports": [], "script": { "main": "function(data, scope, portId) { return data; }" } } ] }.';
+        systemInstruction = this.getComponentSystemInstruction();
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
       } else if (mode === 'flow') {
         systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
@@ -2001,7 +2519,7 @@
         systemText = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
         userText = 'Ping';
       } else if (mode === 'component') {
-        systemText = 'You are an AQULAS Flow Studio component architect. Return STRICT JSON { "components": [ { "name": "...", "description": "...", "icon": "<svg ...>", "template": "...", "style": "", "state": {}, "ports": [], "script": { "main": "function(data, scope, portId) { return data; }" } } ] }.';
+        systemText = this.getComponentSystemInstruction();
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
       } else if (mode === 'flow') {
         systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
@@ -2026,6 +2544,86 @@
       return JSON.parse(this.extractJsonLoose(text));
     },
 
+    getComponentSystemInstruction() {
+      return `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, interactive, clickable Component Objects and an EXAMPLE usage flow.
+
+### 1. OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON starting with { and ending with }.
+- Do NOT use Markdown code fences. Do NOT add explanations outside JSON.
+- Every script handler MUST be a valid JavaScript function string ("function(data, scope, portId) { ... }"), NOT a raw arrow function literal.
+
+Schema:
+{
+  "components": [
+    {
+      "name": "ComponentName",
+      "description": "Concise description",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
+      "style": "",
+      "state": { "count": 0 },
+      "ports": [
+        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": 170, "y": 48, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
+      "script": {
+        "main": "function(data, scope, portId) { ... }",
+        "onAction": "function(el) { ... }"
+      }
+    }
+  ],
+  "example": {
+    "title": "Example Usage",
+    "description": "Demonstrates the component logic",
+    "flow": [],
+    "connections": []
+  }
+}
+
+### 2. ARCHITECTURE RULES
+- UI: Use clean Tailwind CSS inside template with light/dark contrast. Keep cards compact and interactive. Icon must be a valid 24x24 SVG.
+- SMART PINS: Include only the pins the component truly needs. Standard interactive/processing components MUST have at least 1 'in' AND 1 'out' pin. Pure trigger/source components may have only 'out'; pure display/sink components may have only 'in'. Never return 0 ports.
+- PIN POSITIONING: Input x: -6 (bg-orange-500). Output x matches card right edge (w-40->154, w-44->170, w-48->186, w-52->202, w-56->218) with bg-teal-500. Space y by at least 26px (e.g. 48, 76, 104).
+- CLICKABLE EVENTS: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput).
+- SCRIPT & LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) (and inside inline handlers use this.id / this.state / this.element). Do NOT both return a value from main AND call executeFlow.
+
+### 3. GOLDEN EXAMPLE
+{
+  "components": [
+    {
+      "name": "SmartCounter",
+      "description": "Interactive counter with +1, Reset button, incoming pulse input, and live output",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><rect x=\\"3\\" y=\\"4\\" width=\\"18\\" height=\\"16\\" rx=\\"2\\"/><path d=\\"M8 12h4\\"/><path d=\\"M10 10v4\\"/><path d=\\"M16 10v4\\"/></svg>",
+      "style": "",
+      "state": { "count": 0, "step": 1 },
+      "ports": [
+        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": -6, "y": 76, "type": "in", "portId": "port-reset", "className": "bg-rose-500" },
+        { "x": 170, "y": 60, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm flex flex-col overflow-hidden\\"><div class=\\"bg-indigo-600 text-white text-[11px] font-bold px-3 py-1.5 flex items-center justify-between\\"><span>Smart Counter</span><span class=\\"opacity-80 text-[10px]\\">+1</span></div><div class=\\"p-3 flex items-center justify-between gap-2\\"><span id=\\"display\\" class=\\"text-2xl font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums\\">0</span><div class=\\"flex items-center gap-1\\"><button type=\\"button\\" class=\\"px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].increment(this)\\">+</button><button type=\\"button\\" class=\\"px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].reset(this)\\">R</button></div></div></div>",
+      "script": {
+        "main": "function(data, scope, portId) { if (portId === 'port-reset') { scope.state.count = 0; } else if (data !== undefined && data !== null) { const inc = typeof data === 'number' ? data : Number(scope.state.step || 1); scope.state.count = (Number(scope.state.count) || 0) + (Number.isFinite(inc) ? inc : 1); } const disp = scope.element && scope.element.querySelector('#display'); if (disp) disp.innerText = scope.state.count; mip4U.global.executeFlow(scope.id, 'port-out', scope.state.count); }",
+        "increment": "function(el) { this.state.count = (Number(this.state.count) || 0) + (Number(this.state.step) || 1); const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = this.state.count; mip4U.global.executeFlow(this.id, 'port-out', this.state.count); }",
+        "reset": "function(el) { this.state.count = 0; const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = 0; mip4U.global.executeFlow(this.id, 'port-out', 0); }"
+      }
+    }
+  ],
+  "example": {
+    "title": "Smart Counter Demo",
+    "description": "Counts incoming pulses or direct button clicks and emits the total",
+    "flow": [
+      { "id": "ctr-1", "type": "SmartCounter", "position": { "x": 160, "y": 100 }, "state": { "count": 0, "step": 1 } },
+      { "id": "dbg-1", "type": "debug-component", "position": { "x": 420, "y": 100 }, "state": {} }
+    ],
+    "connections": [
+      { "source": { "nodeId": "ctr-1", "portId": "port-out" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
+    ]
+  }
+}`;
+    },
+
     async directCustomTtsCall({ text, voice, language, speed, provider }) {
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/audio/speech').trim();
@@ -2037,29 +2635,81 @@
         const hp = provider?.authPrefix === undefined ? 'Bearer ' : String(provider.authPrefix);
         headers[hk] = `${hp}${token}`;
       }
-      const upstream = await fetch(fullUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          input: String(text || '').slice(0, 1200),
-          ...(provider?.model ? { model: provider.model } : {}),
-          ...(voice ? { voice } : {}),
-          response_format: provider?.responseFormat || 'mp3',
-          ...(typeof speed === 'number' ? { speed } : {}),
-          ...(provider?.extraBody && typeof provider.extraBody === 'object' ? provider.extraBody : {}),
-        }),
-      });
-      if (!upstream.ok) throw new Error(`Provider TTS error (${upstream.status})`);
-      const ct = upstream.headers.get('content-type') || 'audio/mpeg';
+      const modelStr = String(provider?.model || '').trim();
+      const defaultFmt = /gemini.*tts/i.test(modelStr) ? 'wav' : 'mp3';
+      let chosenFormat = String(provider?.responseFormat || defaultFmt).trim().toLowerCase() || defaultFmt;
+      const mimeMap = {
+        wav: 'audio/wav',
+        mp3: 'audio/mpeg',
+        mpeg: 'audio/mpeg',
+        opus: 'audio/opus',
+        ogg: 'audio/ogg',
+        flac: 'audio/flac',
+        aac: 'audio/aac',
+        pcm: 'audio/L16;rate=24000;channels=1',
+      };
+      const sendReq = async (fmt) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 22000);
+        try {
+          return await fetch(fullUrl, {
+            method: 'POST',
+            headers,
+            signal: ctrl.signal,
+            body: JSON.stringify({
+              input: String(text || '').slice(0, 1200),
+              ...(modelStr ? { model: modelStr } : {}),
+              ...(voice ? { voice } : {}),
+              response_format: fmt,
+              ...(typeof speed === 'number' ? { speed } : {}),
+              ...(provider?.extraBody && typeof provider.extraBody === 'object' ? provider.extraBody : {}),
+            }),
+          });
+        } catch (err) {
+          if (err?.name === 'AbortError') throw new Error('Timeout 22 detik menunggu audio dari provider TTS.');
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      let upstream = await sendReq(chosenFormat);
+      if (!upstream.ok) {
+        const errText = await upstream.text().catch(() => '');
+        if (upstream.status === 400 && /response_format/i.test(errText)) {
+          const match = errText.match(/choose one of:\s*([a-z0-9,\s]+)/i);
+          const allowed = match
+            ? match[1].split(',').map((s) => s.trim().toLowerCase()).filter((s) => Boolean(mimeMap[s]))
+            : [];
+          const fallbackFmt = allowed[0] || (chosenFormat !== 'wav' ? 'wav' : '');
+          if (fallbackFmt && fallbackFmt !== chosenFormat) {
+            chosenFormat = fallbackFmt;
+            upstream = await sendReq(chosenFormat);
+          } else {
+            throw new Error(`Provider TTS error (400): ${errText.slice(0, 220)}`);
+          }
+        } else {
+          throw new Error(`Provider TTS error (${upstream.status}): ${errText.slice(0, 220)}`);
+        }
+      }
+      if (!upstream.ok) {
+        const retryErr = await upstream.text().catch(() => '');
+        throw new Error(`Provider TTS error (${upstream.status}): ${retryErr.slice(0, 220)}`);
+      }
+      const fallbackMime = mimeMap[chosenFormat] || 'audio/wav';
+      const rawCt = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const ct = rawCt && rawCt !== 'application/octet-stream' ? rawCt : fallbackMime;
       if (ct.includes('application/json')) {
         const json = await upstream.json();
-        return { audio: json?.audio || json?.data || json?.audio_base64 || '', mimeType: json?.mimeType || 'audio/mpeg' };
+        return { audio: json?.audio || json?.data || json?.audio_base64 || '', mimeType: json?.mimeType || json?.mime_type || fallbackMime, responseFormat: chosenFormat };
       }
       const buf = await upstream.arrayBuffer();
+      if (!buf || buf.byteLength === 0) throw new Error(`Provider TTS mengembalikan audio kosong (${chosenFormat}).`);
       const bytes = new Uint8Array(buf);
       let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      return { audio: btoa(bin), mimeType: ct.split(';')[0].trim() || 'audio/mpeg' };
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return { audio: btoa(bin), mimeType: ct, responseFormat: chosenFormat };
     },
 
     getActiveTextProvider() {
@@ -2171,6 +2821,7 @@
 
       const close = () => {
         this._refreshOpenAISettingsModal = null;
+        this._isTestingTts = false;
         this.stopAllAudio();
         overlay.remove();
       };
@@ -2185,7 +2836,7 @@
           if (preset === 'ollama') return { id: `ollama-${ts}`, builtin: false, name: 'Ollama (Lokal Dev)', type: 'openai_compat', model: 'qwen2.5-coder:7b', apiKey: '', baseUrl: 'http://127.0.0.1:11434/v1', endpointPath: '/chat/completions', secretEnvName: '', temperature: 0.5, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
           return { id: `custom-txt-${ts}`, builtin: false, name: 'Custom AI Provider', type: 'openai_compat', model: 'gpt-4o-mini', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/chat/completions', secretEnvName: 'OPENAI_API_KEY', temperature: 0.6, authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
         }
-        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'gemini-3-8-flash-lite-tts', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://kenari.id/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
+        if (preset === 'kenari-tts') return { id: `kenari-tts-${ts}`, builtin: false, name: 'Kenari TTS', type: 'openai_tts', model: 'gemini-3-8-flash-lite-tts', voice: 'Kore', language: 'id-ID', responseFormat: 'wav', apiKey: '', baseUrl: 'https://kenari.id/v1', endpointPath: '/audio/speech', secretEnvName: 'KENARI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
         return { id: `custom-tts-${ts}`, builtin: false, name: 'Custom TTS Provider', type: 'openai_tts', model: 'tts-1', voice: 'alloy', language: 'id-ID', responseFormat: 'mp3', apiKey: '', baseUrl: 'https://api.openai.com/v1', endpointPath: '/audio/speech', secretEnvName: 'OPENAI_API_KEY', authHeader: 'Authorization', authPrefix: 'Bearer ', extraBody: '' };
       };
 
@@ -2483,9 +3134,10 @@
                 <label class="qs-aip-field">
                   <span>Format Audio</span>
                   <select name="responseFormat">
+                    <option value="wav" ${current.responseFormat === 'wav' ? 'selected' : ''}>wav (disarankan Gemini TTS)</option>
                     <option value="mp3" ${current.responseFormat === 'mp3' ? 'selected' : ''}>mp3</option>
-                    <option value="wav" ${current.responseFormat === 'wav' ? 'selected' : ''}>wav</option>
                     <option value="opus" ${current.responseFormat === 'opus' ? 'selected' : ''}>opus</option>
+                    <option value="flac" ${current.responseFormat === 'flac' ? 'selected' : ''}>flac</option>
                   </select>
                 </label>
                 <label class="qs-aip-field">
@@ -2607,7 +3259,7 @@
 
             <div class="qs-aip-foot">
               <div class="qs-aip-foot-left">
-                <button type="button" class="qs-btn-xs" id="qs-aip-test">${activeTab === 'text' ? '🧪 Tes Koneksi' : '▶ Tes Suara'}</button>
+                <button type="button" class="qs-btn-xs" id="qs-aip-test">${activeTab === 'text' ? '🧪 Tes Koneksi' : (this._isTestingTts ? '⏹ Stop' : '▶ Tes Suara')}</button>
               </div>
               <div class="qs-aip-foot-right">
                 <button type="button" class="qs-btn-xs" id="qs-aip-cancel">Tutup</button>
@@ -2767,23 +3419,51 @@
             }
             render();
           } else {
+            if (this._isTestingTts) {
+              this.stopAllAudio();
+              this._isTestingTts = false;
+              testMessage = 'Uji suara dibatalkan.';
+              testKind = 'info';
+              render();
+              return;
+            }
             const sample = (item.language || 'id-ID').startsWith('en')
               ? `Hello! This is a voice test from ${item.name} in AQULAS Flow Studio.`
               : `Halo! Ini adalah uji suara dari ${item.name} di AQULAS Flow Studio.`;
-            testMessage = `Memutar uji suara via ${item.name}...`;
+            this._isTestingTts = true;
+            testMessage = `Menghubungi ${item.name}...`;
             testKind = 'info';
             render();
+            const testBtn = overlay.querySelector('#qs-aip-test');
+            if (testBtn) testBtn.textContent = '⏹ Stop';
             const ttsKey = this.getEffectiveProviderApiKey(item, store);
+            const finishTest = (msg, kind) => {
+              this._isTestingTts = false;
+              testMessage = msg;
+              testKind = kind;
+              if (document.body.contains(overlay)) render();
+            };
             await this.speakText(sample, item.language || 'id-ID', store.ttsRate || 1, () => {
-              testMessage = `Selesai memutar uji suara via ${item.name}.`;
-              testKind = 'ok';
-              render();
+              finishTest(`✓ Audio selesai diputar via ${item.name}.`, 'ok');
             }, {
               ttsProviderObj: { ...item, apiKey: ttsKey },
               ttsVoice: item.voice || 'Kore',
               ttsLang: item.language || 'id-ID',
               ttsRate: store.ttsRate || 1,
               autoFallbackTts: false,
+              ignoreMute: true,
+              onStatus: (statusMsg) => {
+                if (!this._isTestingTts) return;
+                testMessage = statusMsg;
+                testKind = 'info';
+                if (document.body.contains(overlay)) {
+                  const box = overlay.querySelector('.qs-aip-test-msg');
+                  if (box) box.textContent = statusMsg;
+                }
+              },
+              onError: (errMsg) => {
+                finishTest(`✕ ${errMsg || 'Audio gagal diputar.'}`, 'err');
+              },
             });
           }
         };
@@ -2823,9 +3503,40 @@
       refreshSecrets();
     },
 
-    // --- TTS ENGINE (GEMINI TTS DEFAULT + CACHE + BROWSER FALLBACK) ---
+    ensureAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!this._audioCtx || this._audioCtx.state === 'closed') {
+        try {
+          this._audioCtx = new AudioCtx();
+        } catch (e) {
+          return null;
+        }
+      }
+      if (this._audioCtx.state === 'suspended') {
+        this._audioCtx.resume().catch(() => {});
+      }
+      return this._audioCtx;
+    },
+
     stopAllAudio() {
       this._ttsSeq = (this._ttsSeq || 0) + 1;
+      if (this._browserTtsTimer) {
+        clearTimeout(this._browserTtsTimer);
+        this._browserTtsTimer = null;
+      }
+      if (this._browserTtsKeepAlive) {
+        clearInterval(this._browserTtsKeepAlive);
+        this._browserTtsKeepAlive = null;
+      }
+      if (this._activeBufferSource) {
+        try {
+          this._activeBufferSource.onended = null;
+          this._activeBufferSource.stop();
+          this._activeBufferSource.disconnect();
+        } catch (e) {}
+        this._activeBufferSource = null;
+      }
       if (this._activeAudio) {
         try {
           this._activeAudio.pause();
@@ -2837,85 +3548,318 @@
         try { this._activeTtsAbort.abort(); } catch (e) {}
         this._activeTtsAbort = null;
       }
+      this._activeUtterance = null;
       if ('speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
     },
 
-    speakBrowserTts(text, lang, rate, onEnd) {
-      if (!('speechSynthesis' in window) || !text) {
+    speakBrowserTts(text, lang, rate, onEnd, opts = {}) {
+      const onStatusCb = typeof opts.onStatus === 'function' ? opts.onStatus : null;
+      const onErrorCb = typeof opts.onError === 'function' ? opts.onError : null;
+      const mySeq = this._ttsSeq || 0;
+
+      if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+        const msg = 'Browser ini tidak mendukung Web Speech API (speechSynthesis).';
+        this.toast(msg, 'error');
+        if (onErrorCb) onErrorCb(msg);
+        else if (onEnd) onEnd();
+        return;
+      }
+      if (!text) {
         if (onEnd) onEnd();
         return;
       }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang || 'id-ID';
-      utter.rate = rate || 1;
-      const voices = window.speechSynthesis.getVoices();
-      const matched = voices.find((v) => v.lang.toLowerCase().startsWith((lang || 'id').slice(0, 2).toLowerCase()));
-      if (matched) utter.voice = matched;
-      utter.onend = () => { if (onEnd) onEnd(); };
-      utter.onerror = () => { if (onEnd) onEnd(); };
-      window.speechSynthesis.speak(utter);
+
+      const synth = window.speechSynthesis;
+      const startSpeak = () => {
+        if (mySeq !== this._ttsSeq) return;
+        try { if (synth.paused) synth.resume(); } catch (e) {}
+
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = lang || 'id-ID';
+        utter.rate = Math.max(0.5, Math.min(2, Number(rate) || 1));
+        utter.pitch = 1;
+        utter.volume = 1;
+
+        const targetPrefix = String(lang || 'id').slice(0, 2).toLowerCase();
+        const voices = synth.getVoices() || [];
+        const matched =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === String(lang || '').toLowerCase()) ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(targetPrefix));
+        if (matched) utter.voice = matched;
+
+        // Strong reference prevents Chrome GC from killing the utterance mid-speech
+        this._activeUtterance = utter;
+
+        let finished = false;
+        const finish = (errMsg = null) => {
+          if (finished) return;
+          finished = true;
+          if (this._browserTtsKeepAlive) {
+            clearInterval(this._browserTtsKeepAlive);
+            this._browserTtsKeepAlive = null;
+          }
+          if (this._activeUtterance === utter) this._activeUtterance = null;
+          if (mySeq !== this._ttsSeq) return;
+          if (errMsg) {
+            if (onErrorCb) onErrorCb(errMsg);
+            else if (onEnd) onEnd();
+          } else if (onEnd) {
+            onEnd();
+          }
+        };
+
+        utter.onstart = () => {
+          if (onStatusCb) {
+            onStatusCb(`🔊 Memutar via Browser TTS${matched ? ' (' + matched.name + ')' : ''}...`);
+          }
+        };
+        utter.onend = () => finish(null);
+        utter.onerror = (ev) => {
+          const code = ev?.error || 'unknown';
+          if (code === 'canceled' || code === 'interrupted') {
+            finish(null);
+            return;
+          }
+          const msg = `Browser TTS error (${code})${voices.length === 0 ? ' — tidak ada suara terpasang di sistem/browser ini' : ''}.`;
+          this.toast(msg, 'error');
+          finish(msg);
+        };
+
+        try {
+          synth.speak(utter);
+          if (onStatusCb && !matched) {
+            onStatusCb(`🔊 Menjalankan Browser TTS (${voices.length} suara terdeteksi)...`);
+          }
+          this._browserTtsKeepAlive = setInterval(() => {
+            if (mySeq !== this._ttsSeq || finished) {
+              clearInterval(this._browserTtsKeepAlive);
+              this._browserTtsKeepAlive = null;
+              return;
+            }
+            try {
+              if (synth.paused) synth.resume();
+            } catch (e) {}
+          }, 8000);
+        } catch (err) {
+          const msg = `Gagal memanggil speechSynthesis: ${err?.message || err}`;
+          this.toast(msg, 'error');
+          finish(msg);
+        }
+      };
+
+      const launchAfterVoices = () => {
+        if (mySeq !== this._ttsSeq) return;
+        const currentVoices = synth.getVoices() || [];
+        if (currentVoices.length > 0) {
+          startSpeak();
+          return;
+        }
+        let launched = false;
+        const once = () => {
+          if (launched) return;
+          launched = true;
+          try { synth.removeEventListener('voiceschanged', once); } catch (e) {}
+          startSpeak();
+        };
+        try { synth.addEventListener('voiceschanged', once); } catch (e) {}
+        this._browserTtsTimer = setTimeout(once, 450);
+      };
+
+      // Chrome silently swallows speak() when called synchronously right after cancel()
+      const wasBusy = synth.speaking || synth.pending;
+      if (wasBusy) {
+        try { synth.cancel(); } catch (e) {}
+        this._browserTtsTimer = setTimeout(launchAfterVoices, 80);
+      } else {
+        launchAfterVoices();
+      }
     },
 
     async speakText(text, lang = 'id-ID', rate = 1, onEnd = null, overrideSettings = null) {
-      if (!text || this.tour.muted) {
+      const cfg = overrideSettings || this.getAISettings();
+      const ignoreMute = Boolean(cfg.ignoreMute);
+      if (!text || (!ignoreMute && this.tour.muted)) {
         if (onEnd) onEnd();
         return;
       }
+      // Unlock AudioContext synchronously inside user click gesture (before any await)
+      const audioCtx = this.ensureAudioContext();
+
       this.stopAllAudio();
       const mySeq = this._ttsSeq || 0;
-      const cfg = overrideSettings || this.getAISettings();
       const ttsProv = cfg.ttsProviderObj || this.getActiveTtsProvider();
       const effectiveLang = lang || cfg.ttsLang || ttsProv.language || 'id-ID';
       const effectiveVoice = cfg.ttsVoice || ttsProv.voice || 'Kore';
       const effectiveRate = Math.max(0.6, Math.min(2, Number(rate || cfg.ttsRate || 1)));
       const autoFallback = cfg.autoFallbackTts !== undefined ? Boolean(cfg.autoFallbackTts) : true;
+      const onErrorCb = typeof cfg.onError === 'function' ? cfg.onError : null;
+      const onStatusCb = typeof cfg.onStatus === 'function' ? cfg.onStatus : null;
 
       if (ttsProv.type === 'browser_tts' || cfg.ttsProvider === 'browser') {
-        this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
+        this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd, { onStatus: onStatusCb, onError: onErrorCb });
         return;
       }
 
       if (!this._ttsCache) this._ttsCache = new Map();
       const scopeOwner = this.activeUser?.uid || 'guest';
       const effectiveTtsKey = this.getEffectiveProviderApiKey(ttsProv);
-      const cacheKey = `${scopeOwner}|${ttsProv.id}|${effectiveVoice}|${effectiveLang}|${effectiveTtsKey.slice(-6)}|${text}`;
-      const playAudioUrl = (url) => {
-        if (mySeq !== this._ttsSeq || this.tour.muted) return;
+      const cacheKey = `${scopeOwner}|${ttsProv.id}|${ttsProv.model || ''}|${ttsProv.responseFormat || ''}|${effectiveVoice}|${effectiveLang}|${effectiveTtsKey.slice(-6)}|${text}`;
+
+      const playHtmlAudio = (url, metaLabel = '') => {
+        if (mySeq !== this._ttsSeq || (!ignoreMute && this.tour.muted)) return;
         const audio = new Audio(url);
+        audio.volume = 1;
+        audio.muted = false;
         audio.playbackRate = effectiveRate;
         this._activeAudio = audio;
+        let started = false;
+        let finished = false;
+        const clearGuard = () => {
+          if (startGuardTimer) { clearTimeout(startGuardTimer); startGuardTimer = null; }
+        };
+        let startGuardTimer = setTimeout(() => {
+          if (finished || started || mySeq !== this._ttsSeq) return;
+          finished = true;
+          try { audio.pause(); } catch (e) {}
+          if (this._activeAudio === audio) this._activeAudio = null;
+          const msg = `Audio dari ${ttsProv.name} terlalu lama mulai diputar (${metaLabel || 'timeout 12 dtk'}). Coba format wav atau Browser TTS.`;
+          if (autoFallback) this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd, { onStatus: onStatusCb, onError: onErrorCb });
+          else {
+            this.toast(msg, 'error');
+            if (onErrorCb) onErrorCb(msg);
+            else if (onEnd) onEnd();
+          }
+        }, 12000);
+        audio.onplaying = () => {
+          started = true;
+          clearGuard();
+          if (onStatusCb) onStatusCb(`🔊 Sedang memutar suara via ${ttsProv.name}${metaLabel ? ' (' + metaLabel + ')' : ''}...`);
+        };
         audio.onended = () => {
+          if (finished) return;
+          finished = true;
+          clearGuard();
           if (this._activeAudio === audio) this._activeAudio = null;
           if (mySeq === this._ttsSeq && onEnd) onEnd();
         };
         audio.onerror = () => {
+          if (finished) return;
+          finished = true;
+          clearGuard();
           if (this._activeAudio === audio) this._activeAudio = null;
+          const mediaErr = audio.error;
+          const msg = `Browser gagal mendekode audio dari ${ttsProv.name}${metaLabel ? ' (' + metaLabel + ')' : ''}${mediaErr?.message ? ': ' + mediaErr.message : ` (kode ${mediaErr?.code || '?'})`}.`;
           if (autoFallback) {
-            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
-          } else if (onEnd) {
-            onEnd();
+            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd, { onStatus: onStatusCb, onError: onErrorCb });
+          } else {
+            this.toast(msg, 'error');
+            if (onErrorCb) onErrorCb(msg);
+            else if (onEnd) onEnd();
           }
         };
-        audio.play().catch(() => {
+        audio.play().catch((playErr) => {
+          if (finished) return;
+          finished = true;
+          clearGuard();
+          if (this._activeAudio === audio) this._activeAudio = null;
+          const msg = playErr?.name === 'NotAllowedError'
+            ? 'Browser memblokir autoplay audio. Klik tombol ▶ sekali lagi atau pastikan tab tidak di-mute.'
+            : `Audio dari ${ttsProv.name} tidak bisa diputar: ${playErr?.message || 'format tidak didukung'}.`;
           if (autoFallback && mySeq === this._ttsSeq) {
-            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
-          } else if (onEnd) {
-            onEnd();
+            this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd, { onStatus: onStatusCb, onError: onErrorCb });
+          } else {
+            this.toast(msg, 'error');
+            if (onErrorCb) onErrorCb(msg);
+            else if (onEnd) onEnd();
           }
         });
       };
 
+      const playAudioPayload = async (entry) => {
+        if (mySeq !== this._ttsSeq || (!ignoreMute && this.tour.muted)) return;
+        const { url, bytes, mimeType } = entry;
+        const metaLabel = `${mimeType}, ${Math.round(bytes.byteLength / 1024)}KB`;
+        // Prefer Web Audio API (survives async fetch autoplay expiry inside iframes)
+        if (audioCtx) {
+          try {
+            if (audioCtx.state === 'suspended') {
+              await audioCtx.resume().catch(() => {});
+            }
+            if (audioCtx.state === 'running') {
+              const copy = bytes.slice(0).buffer;
+              const decoded = await audioCtx.decodeAudioData(copy);
+              if (mySeq !== this._ttsSeq || (!ignoreMute && this.tour.muted)) return;
+              const source = audioCtx.createBufferSource();
+              const gain = audioCtx.createGain();
+              gain.gain.value = 1;
+              source.buffer = decoded;
+              source.playbackRate.value = effectiveRate;
+              source.connect(gain);
+              gain.connect(audioCtx.destination);
+              this._activeBufferSource = source;
+              if (onStatusCb) onStatusCb(`🔊 Sedang memutar suara via ${ttsProv.name} (${metaLabel}, ${decoded.duration.toFixed(1)}s)...`);
+              source.onended = () => {
+                if (this._activeBufferSource === source) this._activeBufferSource = null;
+                if (mySeq === this._ttsSeq && onEnd) onEnd();
+              };
+              source.start(0);
+              return;
+            }
+          } catch (decodeErr) {
+            // Fall through to HTMLAudioElement
+            console.warn('[AQULAS TTS] WebAudio decode fallback to Audio element:', decodeErr);
+          }
+        }
+        playHtmlAudio(url, metaLabel);
+      };
+
       if (this._ttsCache.has(cacheKey)) {
-        playAudioUrl(this._ttsCache.get(cacheKey));
+        await playAudioPayload(this._ttsCache.get(cacheKey));
         return;
       }
 
+      const wrapRawPcmAsWav = (pcmBytes, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) => {
+        const dataLen = pcmBytes.byteLength;
+        const wavBuf = new ArrayBuffer(44 + dataLen);
+        const view = new DataView(wavBuf);
+        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataLen, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, numChannels, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * numChannels * (bitsPerSample / 8), true);
+        view.setUint16(32, numChannels * (bitsPerSample / 8), true);
+        view.setUint16(34, bitsPerSample, true);
+        writeStr(36, 'data');
+        view.setUint32(40, dataLen, true);
+        new Uint8Array(wavBuf, 44).set(pcmBytes);
+        return new Uint8Array(wavBuf);
+      };
+
+      const looksLikeKnownAudioHeader = (bytes) => {
+        if (bytes.length < 4) return false;
+        const ascii = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+        if (ascii === 'RIFF' || ascii === 'OggS' || ascii === 'fLaC') return true;
+        if (ascii.startsWith('ID3')) return true;
+        if (bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0) return true; // MP3/AAC frame sync
+        return false;
+      };
+
+      let fetchTimer = null;
       try {
         const controller = new AbortController();
         this._activeTtsAbort = controller;
+        let timedOut = false;
+        fetchTimer = setTimeout(() => {
+          timedOut = true;
+          try { controller.abort(); } catch (e) {}
+        }, 22000);
         const isGemini = ttsProv.type === 'gemini_tts' || ttsProv.id === 'gemini-tts';
         let endpoint = '/api/gemini/tts';
         let body = { text, voice: effectiveVoice, language: effectiveLang, apiKey: effectiveTtsKey };
@@ -2939,6 +3883,8 @@
           body: JSON.stringify(body),
           signal: controller.signal,
         });
+        clearTimeout(fetchTimer);
+        fetchTimer = null;
         if (mySeq !== this._ttsSeq) return;
         let data;
         const ct = res.headers.get('content-type') || '';
@@ -2956,33 +3902,64 @@
             throw new Error(data?.error || `${ttsProv.name} TTS gagal`);
           }
         }
+        if (timedOut) throw new Error(`Timeout 22 detik menunggu respons dari ${ttsProv.name}.`);
         if (!data?.audio) {
-          throw new Error(`${ttsProv.name} TTS gagal`);
+          throw new Error(`${ttsProv.name} mengembalikan data audio kosong.`);
         }
-        const bin = atob(data.audio);
-        const bytes = new Uint8Array(bin.length);
+        let b64 = String(data.audio).trim();
+        let mimeType = String(data.mimeType || 'audio/wav').split(';')[0].trim().toLowerCase();
+        const dataUriMatch = b64.match(/^data:([^;]+);base64,([\s\S]+)$/);
+        if (dataUriMatch) {
+          mimeType = dataUriMatch[1].trim().toLowerCase() || mimeType;
+          b64 = dataUriMatch[2].trim();
+        }
+        b64 = b64.replace(/\s+/g, '');
+        const bin = atob(b64);
+        let bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const blob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
+        if (bytes.length === 0) {
+          throw new Error(`${ttsProv.name} mengembalikan file audio 0 byte.`);
+        }
+        // Parse sample rate if returned as audio/L16;rate=24000
+        const fullMime = String(data.mimeType || '');
+        const rateMatch = fullMime.match(/rate=(\d+)/i);
+        const pcmRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        const isRawPcm = /pcm|l16/i.test(fullMime) || (!looksLikeKnownAudioHeader(bytes) && (mimeType.includes('wav') || /gemini.*tts/i.test(String(ttsProv.model || ''))));
+        if (isRawPcm && !looksLikeKnownAudioHeader(bytes)) {
+          bytes = wrapRawPcmAsWav(bytes, pcmRate, 1, 16);
+          mimeType = 'audio/wav';
+        }
+        const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
         const url = URL.createObjectURL(blob);
         if (this._ttsCache.size > 40) {
           const firstKey = this._ttsCache.keys().next().value;
-          const oldUrl = this._ttsCache.get(firstKey);
-          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          const oldEntry = this._ttsCache.get(firstKey);
+          if (oldEntry?.url) URL.revokeObjectURL(oldEntry.url);
           this._ttsCache.delete(firstKey);
         }
-        this._ttsCache.set(cacheKey, url);
-        playAudioUrl(url);
+        const cacheEntry = { url, bytes, mimeType: mimeType || 'audio/wav' };
+        this._ttsCache.set(cacheKey, cacheEntry);
+        await playAudioPayload(cacheEntry);
       } catch (err) {
-        if (err?.name === 'AbortError' || mySeq !== this._ttsSeq) return;
-        if (autoFallback) {
+        if (fetchTimer) { clearTimeout(fetchTimer); fetchTimer = null; }
+        if (mySeq !== this._ttsSeq) return;
+        const isTimeout = err?.name === 'AbortError';
+        const errMsg = isTimeout
+          ? `Timeout 22 detik menunggu respons audio dari ${ttsProv.name}. Periksa Base URL / koneksi / model TTS.`
+          : (err?.message || `Gagal memutar suara dari ${ttsProv.name}.`);
+        if (autoFallback && !isTimeout) {
           if (!this._ttsFallbackNotified) {
             this._ttsFallbackNotified = true;
             this.toast(`Suara ${ttsProv.name} sedang tidak tersedia, otomatis memakai Browser TTS.`, 'info');
           }
           this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
+        } else if (autoFallback && isTimeout) {
+          this.toast(`${errMsg} Beralih ke Browser TTS.`, 'info');
+          this.speakBrowserTts(text, effectiveLang, effectiveRate, onEnd);
         } else {
-          this.toast(err?.message || `Gagal memutar suara dari ${ttsProv.name}.`, 'error');
-          if (onEnd) onEnd();
+          this.toast(errMsg, 'error');
+          if (onErrorCb) onErrorCb(errMsg);
+          else if (onEnd) onEnd();
         }
       }
     },
@@ -3869,7 +4846,113 @@
       this.syncStorageBadge();
     },
 
-    // --- RESPONSIVE MOBILE SHELL (BACKDROP + BOTTOM QUICK DOCK) ---
+    // --- RESPONSIVE MOBILE SHELL (NATIVE APP BOTTOM DOCK, SHEET, TOUCH-DRAG, SELECTION BAR) ---
+    syncMobileSelectionBar() {
+      const bar = document.getElementById('qs-mobile-selection-bar');
+      if (!bar) return;
+      const isMobile = window.innerWidth < 768;
+      const nodes = Array.isArray(mip4U?.global?.selectedNodes) ? mip4U.global.selectedNodes : [];
+      const conn = mip4U?.global?.selectedConnection || null;
+      const visible = isMobile && (nodes.length > 0 || Boolean(conn));
+      bar.classList.toggle('visible', visible);
+      if (!visible) return;
+      const label = bar.querySelector('#qs-msb-label');
+      const dupBtn = bar.querySelector('#qs-msb-dup');
+      if (label) {
+        if (nodes.length > 0) {
+          label.textContent = `${nodes.length} node dipilih`;
+        } else {
+          label.textContent = '1 kabel dipilih';
+        }
+      }
+      if (dupBtn) {
+        dupBtn.style.display = nodes.length > 0 ? 'inline-flex' : 'none';
+      }
+    },
+
+    syncMobileConnectHint(portType) {
+      const hint = document.getElementById('qs-mobile-connect-hint');
+      if (!hint) return;
+      const isMobile = window.innerWidth < 768;
+      const active = Boolean(portType) && isMobile;
+      hint.classList.toggle('visible', active);
+      const txt = hint.querySelector('#qs-mch-text');
+      if (txt && portType) {
+        const targetLabel = portType === 'out' ? 'IN' : 'OUT';
+        txt.textContent = `Ketuk pin ${targetLabel} tujuan untuk menyambung`;
+      }
+    },
+
+    closeMobileOverlays() {
+      const moreSheet = document.getElementById('qs-mobile-more-sheet');
+      const moreBackdrop = document.getElementById('qs-more-backdrop');
+      if (moreSheet) moreSheet.classList.remove('open');
+      if (moreBackdrop) moreBackdrop.classList.remove('visible');
+      const dockMore = document.getElementById('qs-dock-more');
+      if (dockMore) dockMore.classList.remove('active');
+    },
+
+    openMobileMoreSheet() {
+      const sb = document.getElementById('sidebar-container');
+      if (sb && !sb.classList.contains('collapsed') && window.innerWidth < 768) {
+        mip4U.global.toggleSidebar();
+      }
+      const moreSheet = document.getElementById('qs-mobile-more-sheet');
+      const moreBackdrop = document.getElementById('qs-more-backdrop');
+      if (moreSheet) moreSheet.classList.add('open');
+      if (moreBackdrop) moreBackdrop.classList.add('visible');
+      const dockMore = document.getElementById('qs-dock-more');
+      if (dockMore) dockMore.classList.add('active');
+      this.syncMobilePWAUI();
+    },
+
+    syncMobilePWAUI() {
+      const state = this._pwaState || { canInstall: false, isIOS: false, isStandalone: false };
+      const btn = document.getElementById('qs-more-pwa-btn');
+      const label = document.getElementById('qs-more-pwa-label');
+      if (!btn) return;
+      const show = !state.isStandalone && (state.canInstall || state.isIOS);
+      btn.style.display = show ? 'flex' : 'none';
+      if (label) {
+        label.textContent = state.isIOS ? 'Tambah ke Layar Utama' : 'Install Aplikasi';
+      }
+    },
+
+    duplicateSelectedNodesMobile() {
+      const activeTab = document.querySelector('.tab-content:not(.hidden)');
+      const editorEl = activeTab?.querySelector('.flow-editor');
+      const tabId = activeTab?.getAttribute('data-content');
+      const tabData = mip4U?.data?.find((d) => d.id === tabId);
+      const selected = Array.isArray(mip4U?.global?.selectedNodes) ? [...mip4U.global.selectedNodes] : [];
+      if (!editorEl || !tabData?.fill?.data || !selected.length) return;
+      if (mip4U.global.saveHistory) mip4U.global.saveHistory(tabId);
+      const newIds = [];
+      selected.forEach((nodeId) => {
+        const nodeObj = tabData.fill.data.find((n) => n.id === nodeId);
+        if (!nodeObj) return;
+        const stub = {
+          componentId: nodeObj.type,
+          type: nodeObj.type,
+          state: nodeObj.state ? JSON.parse(JSON.stringify(nodeObj.state)) : undefined,
+        };
+        const created = mip4U.global.addNodeToFlow(
+          stub,
+          (nodeObj.position?.x || 0) + 32,
+          (nodeObj.position?.y || 0) + 32,
+          editorEl,
+          true
+        );
+        if (created?.id) newIds.push(created.id);
+      });
+      if (newIds.length) {
+        mip4U.global.clearSelection();
+        newIds.forEach((id) => mip4U.global.addToSelection(id));
+        this.syncMobileSelectionBar();
+        this.scheduleWorkspaceSave();
+        this.toast(`${newIds.length} node diduplikasi.`, 'success');
+      }
+    },
+
     injectMobileShell(mip) {
       const isMobile = () => window.innerWidth < 768;
 
@@ -3877,16 +4960,26 @@
         const sidebar = document.getElementById('sidebar-container');
         const backdrop = document.getElementById('qs-sidebar-backdrop');
         const dockSideBtn = document.getElementById('qs-dock-sidebar');
+        const dockCanvasBtn = document.getElementById('qs-dock-canvas');
         const isOpen = sidebar ? !sidebar.classList.contains('collapsed') : false;
+        const moreOpen = document.getElementById('qs-mobile-more-sheet')?.classList.contains('open') || false;
         if (backdrop) {
           backdrop.classList.toggle('visible', isMobile() && isOpen);
         }
         if (dockSideBtn) {
           dockSideBtn.classList.toggle('active', isOpen);
         }
+        if (dockCanvasBtn) {
+          dockCanvasBtn.classList.toggle('active', !isOpen && !moreOpen);
+        }
+        this.syncMobileSelectionBar();
+        if (!isMobile()) {
+          this.syncMobileConnectHint(null);
+          this.closeMobileOverlays();
+        }
       };
 
-      // Collapse sidebar by default on small viewports so the Tab View canvas takes center stage
+      // Collapse sidebar by default on small viewports so the canvas takes center stage
       const sidebar = document.getElementById('sidebar-container');
       if (sidebar && isMobile() && !sidebar.classList.contains('collapsed')) {
         sidebar.classList.add('collapsed');
@@ -3904,48 +4997,223 @@
         document.body.appendChild(backdrop);
       }
 
+      if (!document.getElementById('qs-more-backdrop')) {
+        const moreBackdrop = document.createElement('div');
+        moreBackdrop.id = 'qs-more-backdrop';
+        moreBackdrop.addEventListener('click', () => {
+          this.closeMobileOverlays();
+          syncBackdropAndDock();
+        });
+        document.body.appendChild(moreBackdrop);
+      }
+
+      // Floating Connect Hint Pill (during mobile tap-to-connect)
+      if (!document.getElementById('qs-mobile-connect-hint')) {
+        const hint = document.createElement('div');
+        hint.id = 'qs-mobile-connect-hint';
+        hint.innerHTML = `
+          <span class="qs-mch-dot"></span>
+          <span id="qs-mch-text">Ketuk pin tujuan untuk menyambung</span>
+          <button type="button" id="qs-mch-cancel">Batal</button>
+        `;
+        document.body.appendChild(hint);
+        hint.querySelector('#qs-mch-cancel')?.addEventListener('click', () => {
+          mip.global.cancelPendingConnection?.();
+          this.syncMobileConnectHint(null);
+        });
+      }
+
+      // Floating Selection Bar (when node/wire is selected on mobile)
+      if (!document.getElementById('qs-mobile-selection-bar')) {
+        const selBar = document.createElement('div');
+        selBar.id = 'qs-mobile-selection-bar';
+        selBar.innerHTML = `
+          <span id="qs-msb-label">1 dipilih</span>
+          <div class="qs-msb-actions">
+            <button type="button" id="qs-msb-dup" class="qs-msb-btn" title="Duplikat">Salin</button>
+            <button type="button" id="qs-msb-undo" class="qs-msb-btn" title="Undo">Undo</button>
+            <button type="button" id="qs-msb-del" class="qs-msb-btn qs-msb-del" title="Hapus">Hapus</button>
+            <button type="button" id="qs-msb-close" class="qs-msb-btn" aria-label="Batal">&times;</button>
+          </div>
+        `;
+        document.body.appendChild(selBar);
+        selBar.querySelector('#qs-msb-dup')?.addEventListener('click', () => {
+          this.duplicateSelectedNodesMobile();
+        });
+        selBar.querySelector('#qs-msb-undo')?.addEventListener('click', () => {
+          mip.global.undo?.();
+          this.syncMobileSelectionBar();
+        });
+        selBar.querySelector('#qs-msb-del')?.addEventListener('click', () => {
+          mip.global.deleteNode?.();
+          this.syncMobileSelectionBar();
+          this.scheduleWorkspaceSave();
+        });
+        selBar.querySelector('#qs-msb-close')?.addEventListener('click', () => {
+          mip.global.clearSelection?.();
+          this.syncMobileSelectionBar();
+        });
+      }
+
+      // "Lainnya" Bottom Action Sheet
+      if (!document.getElementById('qs-mobile-more-sheet')) {
+        const sheet = document.createElement('div');
+        sheet.id = 'qs-mobile-more-sheet';
+        sheet.setAttribute('aria-label', 'Menu lainnya');
+        sheet.innerHTML = `
+          <div class="qs-sheet-grab"></div>
+          <div class="qs-more-head">
+            <span>Menu AQULAS</span>
+            <button type="button" id="qs-more-close" class="qs-icon-close" aria-label="Tutup">&times;</button>
+          </div>
+          <div class="qs-more-grid">
+            <button type="button" class="qs-more-tile" data-action="new-comp">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+              <span>Buat Komponen</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="ai-settings">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>AI Provider</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="market">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 9l1.5-5h15L21 9"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M9 13h6"/></svg>
+              <span>Marketplace</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="theme">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z"/></svg>
+              <span>Tema</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="undo">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6.7 3L3 13"/></svg>
+              <span>Undo</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="redo">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3L21 13"/></svg>
+              <span>Redo</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="reset-zoom">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>
+              <span>Reset Zoom</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="console">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span>Console</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="export">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="import">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Import</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="library">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>Library</span>
+            </button>
+            <button type="button" class="qs-more-tile" data-action="ai-comp">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+              <span>AI Komponen</span>
+            </button>
+          </div>
+          <button type="button" id="qs-more-pwa-btn" class="qs-more-pwa-btn" style="display:none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="qs-more-pwa-label">Install Aplikasi</span>
+          </button>
+        `;
+        document.body.appendChild(sheet);
+
+        sheet.querySelector('#qs-more-close')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
+          syncBackdropAndDock();
+        });
+        sheet.querySelector('#qs-more-pwa-btn')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
+          syncBackdropAndDock();
+          window.parent.postMessage({ type: 'QULAS_TRIGGER_PWA_INSTALL' }, '*');
+        });
+        sheet.querySelectorAll('.qs-more-tile').forEach((tile) => {
+          tile.addEventListener('click', () => {
+            const act = tile.getAttribute('data-action');
+            this.closeMobileOverlays();
+            syncBackdropAndDock();
+            const editorEl = document.querySelector('.tab-content:not(.hidden) .flow-editor');
+            if (act === 'new-comp') mip.global.handleNewComponent?.();
+            else if (act === 'ai-settings') this.openAISettingsModal('text');
+            else if (act === 'market') window.parent.postMessage({ type: 'QULAS_OPEN_MARKETPLACE' }, '*');
+            else if (act === 'theme') this.openThemeModal();
+            else if (act === 'undo') mip.global.undo?.();
+            else if (act === 'redo') mip.global.redo?.();
+            else if (act === 'reset-zoom' && editorEl) mip.global.resetZoom?.(editorEl);
+            else if (act === 'console') mip.global.toggleDebugConsole?.();
+            else if (act === 'export') mip.global.openSaveModal?.();
+            else if (act === 'import') mip.global.openLoadModal?.();
+            else if (act === 'library') mip.global.openManagerModal?.();
+            else if (act === 'ai-comp') this.openAIStudio('component');
+          });
+        });
+      }
+
+      // Native 5-tab Bottom Dock
       if (!document.getElementById('qs-mobile-dock')) {
         const dock = document.createElement('nav');
         dock.id = 'qs-mobile-dock';
-        dock.setAttribute('aria-label', 'Navigasi cepat AQULAS');
+        dock.setAttribute('aria-label', 'Navigasi utama AQULAS');
         dock.innerHTML = `
+          <button type="button" id="qs-dock-canvas" class="qs-dock-btn active" aria-label="Kanvas">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg>
+            <span>Kanvas</span>
+          </button>
           <button type="button" id="qs-dock-sidebar" class="qs-dock-btn" aria-label="Komponen">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
             <span>Komponen</span>
           </button>
-          <button type="button" id="qs-dock-new-comp" class="qs-dock-btn" aria-label="Tambah Komponen">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
-            <span>+ Comp</span>
+          <button type="button" id="qs-dock-ai-flow" class="qs-dock-btn qs-dock-ai" aria-label="AI Studio">
+            <span class="qs-dock-ai-fab">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            </span>
+            <span>AI</span>
           </button>
-          <button type="button" id="qs-dock-ai-flow" class="qs-dock-btn" aria-label="AI Flow">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 17l.9 2.1L22 20l-2.1.9L19 23l-.9-2.1L16 20l2.1-.9L19 17z"/></svg>
-            <span>AI Flow</span>
-          </button>
-          <button type="button" id="qs-dock-save" class="qs-dock-btn" aria-label="Simpan Workspace">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          <button type="button" id="qs-dock-save" class="qs-dock-btn" aria-label="Simpan">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
             <span>Simpan</span>
           </button>
-          <button type="button" id="qs-dock-market" class="qs-dock-btn" aria-label="Marketplace">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M9 13h6"/></svg>
-            <span>Market</span>
+          <button type="button" id="qs-dock-more" class="qs-dock-btn" aria-label="Lainnya">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+            <span>Lainnya</span>
           </button>
         `;
         document.body.appendChild(dock);
 
-        document.getElementById('qs-dock-sidebar')?.addEventListener('click', () => {
-          mip.global.toggleSidebar();
+        document.getElementById('qs-dock-canvas')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
+          const sb = document.getElementById('sidebar-container');
+          if (sb && !sb.classList.contains('collapsed') && isMobile()) {
+            mip.global.toggleSidebar();
+          }
+          syncBackdropAndDock();
         });
-        document.getElementById('qs-dock-new-comp')?.addEventListener('click', () => {
-          mip.global.handleNewComponent();
+        document.getElementById('qs-dock-sidebar')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
+          mip.global.toggleSidebar();
+          syncBackdropAndDock();
         });
         document.getElementById('qs-dock-ai-flow')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
           QulasExt.openAIStudio('flow');
         });
         document.getElementById('qs-dock-save')?.addEventListener('click', () => {
+          this.closeMobileOverlays();
           QulasExt.saveWorkspace(true);
         });
-        document.getElementById('qs-dock-market')?.addEventListener('click', () => {
-          window.parent.postMessage({ type: 'QULAS_OPEN_MARKETPLACE' }, '*');
+        document.getElementById('qs-dock-more')?.addEventListener('click', () => {
+          const isOpen = document.getElementById('qs-mobile-more-sheet')?.classList.contains('open');
+          if (isOpen) {
+            this.closeMobileOverlays();
+          } else {
+            this.openMobileMoreSheet();
+          }
+          syncBackdropAndDock();
         });
       }
 
@@ -3961,20 +5229,117 @@
         mip.global.toggleSidebar = wrappedToggle;
       }
 
-      // Auto-close mobile drawer when user taps a component card inside sidebar
+      // Delegated Touch-Drag Component Placement (mobile drag from bottom sheet directly onto canvas)
       const compWrap = document.getElementById('components-wrapper');
-      if (compWrap && !compWrap._qsTapCloseBound) {
-        compWrap._qsTapCloseBound = true;
-        compWrap.addEventListener('click', (ev) => {
-          if (!isMobile()) return;
-          const card = ev.target?.closest?.('[draggable="true"], [onclick*="addNode"]');
-          if (!card) return;
-          setTimeout(() => {
-            const sb = document.getElementById('sidebar-container');
-            if (sb && !sb.classList.contains('collapsed')) {
-              mip.global.toggleSidebar();
+      if (compWrap && !compWrap._qsTouchDragBound) {
+        compWrap._qsTouchDragBound = true;
+        let dragState = null;
+        let ghostEl = null;
+
+        const clearGhost = () => {
+          if (ghostEl) {
+            ghostEl.remove();
+            ghostEl = null;
+          }
+        };
+
+        compWrap.addEventListener(
+          'touchstart',
+          (ev) => {
+            if (!isMobile() || ev.touches.length !== 1) return;
+            if (ev.target?.closest?.('.qs-comp-actions, button, input')) return;
+            const card = ev.target?.closest?.('.mipflow-component[data-component-id]');
+            if (!card) return;
+            const t = ev.touches[0];
+            dragState = {
+              card,
+              compId: card.dataset.componentId,
+              label: card.querySelector('h4')?.textContent?.trim() || 'Komponen',
+              startX: t.clientX,
+              startY: t.clientY,
+              dragging: false,
+            };
+          },
+          { passive: true }
+        );
+
+        compWrap.addEventListener(
+          'touchmove',
+          (ev) => {
+            if (!dragState || ev.touches.length !== 1) return;
+            const t = ev.touches[0];
+            const dx = t.clientX - dragState.startX;
+            const dy = t.clientY - dragState.startY;
+
+            // Only start ghost-drag when user drags predominantly upward (out of bottom sheet)
+            // so normal vertical scrolling inside the component list still feels natural!
+            if (!dragState.dragging) {
+              if (Math.hypot(dx, dy) < 16) return;
+              if (dy > -10 && Math.abs(dx) < 28) {
+                dragState = null;
+                return;
+              }
+              dragState.dragging = true;
+              window._qsDidTouchDragComp = true;
+              ghostEl = document.createElement('div');
+              ghostEl.id = 'qs-touch-drag-ghost';
+              ghostEl.textContent = `+ ${dragState.label}`;
+              document.body.appendChild(ghostEl);
+              const sb = document.getElementById('sidebar-container');
+              if (sb && !sb.classList.contains('collapsed')) {
+                mip.global.toggleSidebar();
+              }
             }
-          }, 120);
+
+            if (dragState.dragging) {
+              ev.preventDefault();
+              if (ghostEl) {
+                ghostEl.style.left = `${t.clientX}px`;
+                ghostEl.style.top = `${t.clientY}px`;
+              }
+            }
+          },
+          { passive: false }
+        );
+
+        const finishTouchDrag = (ev) => {
+          if (!dragState) return;
+          const ds = dragState;
+          dragState = null;
+          clearGhost();
+          if (ds.dragging) {
+            const t = ev.changedTouches?.[0];
+            if (t && ds.compId && mip.global.quickAddComponent) {
+              const dockRect = document.getElementById('qs-mobile-dock')?.getBoundingClientRect();
+              const navRect = document.getElementById('qulas-navbar')?.getBoundingClientRect();
+              const inDock = dockRect && t.clientY >= dockRect.top;
+              const inNav = navRect && t.clientY <= navRect.bottom;
+              if (!inDock && !inNav) {
+                mip.global.quickAddComponent(ds.compId, t.clientX, t.clientY);
+              }
+            }
+            setTimeout(() => {
+              window._qsDidTouchDragComp = false;
+            }, 350);
+          }
+        };
+
+        compWrap.addEventListener('touchend', finishTouchDrag, { passive: true });
+        compWrap.addEventListener('touchcancel', () => {
+          dragState = null;
+          clearGhost();
+          window._qsDidTouchDragComp = false;
+        }, { passive: true });
+      }
+
+      // Listen for PWA install capability pushed by parent React wrapper
+      if (!window._qsPwaMsgBound) {
+        window._qsPwaMsgBound = true;
+        window.addEventListener('message', (ev) => {
+          if (ev.data?.type === 'QULAS_PWA_STATE') {
+            this._pwaState = ev.data.state || null;
+            this.syncMobilePWAUI();
+          }
         });
       }
 

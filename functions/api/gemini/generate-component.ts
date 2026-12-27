@@ -1,11 +1,13 @@
 import {
   COMPONENT_SYSTEM_INSTRUCTION,
+  createSseResponse,
   jsonResponse,
   type PagesContext,
   readJsonBody,
   resolveGeminiApiKey,
   resolveTextModel,
   runGeminiJsonInteraction,
+  runGeminiJsonStreamInteraction,
 } from '../../../cloudflare/geminiShared';
 
 export const onRequestPost = async (context: PagesContext) => {
@@ -14,6 +16,7 @@ export const onRequestPost = async (context: PagesContext) => {
     const mode = String(body?.mode || 'component');
     const prompt = String(body?.prompt || '').trim();
     const language = String(body?.language || 'id').trim();
+    const wantsStream = Boolean(body?.stream) && mode !== 'test';
     if (!prompt && mode !== 'test') {
       return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
     }
@@ -36,10 +39,33 @@ export const onRequestPost = async (context: PagesContext) => {
       return jsonResponse({ ok: true, model, sample: JSON.stringify(parsed).slice(0, 120) });
     }
 
+    const inputPrompt = `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+
+    if (wantsStream) {
+      return createSseResponse(async (emit) => {
+        const result = await runGeminiJsonStreamInteraction(
+          apiKey,
+          {
+            model,
+            systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+            input: inputPrompt,
+            thinkingLevel: 'low',
+          },
+          emit
+        );
+        emit('done', {
+          data: result.parsed,
+          chars: result.rawText.length,
+          chunks: result.chunks,
+          elapsedMs: result.elapsedMs,
+        });
+      });
+    }
+
     const parsed = await runGeminiJsonInteraction(apiKey, {
       model,
       systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
-      input: `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`,
+      input: inputPrompt,
       thinkingLevel: 'low',
     });
     return jsonResponse(parsed);

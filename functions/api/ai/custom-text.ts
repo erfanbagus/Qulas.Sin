@@ -1,12 +1,13 @@
 import {
   COMPONENT_SYSTEM_INSTRUCTION,
+  createSseResponse,
   extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
   jsonResponse,
   type PagesContext,
   readJsonBody,
 } from '../../../cloudflare/geminiShared';
-import { proxyCustomTextCompletion } from '../../../cloudflare/customProvider';
+import { proxyCustomTextCompletion, proxyCustomTextStream } from '../../../cloudflare/customProvider';
 
 export const onRequestPost = async (context: PagesContext) => {
   try {
@@ -15,6 +16,7 @@ export const onRequestPost = async (context: PagesContext) => {
     const prompt = String(body?.prompt || '').trim();
     const language = String(body?.language || 'id').trim();
     const provider = body?.provider || {};
+    const wantsStream = Boolean(body?.stream) && mode !== 'test';
 
     if (!prompt && mode !== 'test') {
       return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
@@ -41,6 +43,41 @@ export const onRequestPost = async (context: PagesContext) => {
     } else if (mode === 'tour_script') {
       systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
       userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${body?.componentName || ''}\nDescription: ${body?.description || ''}\nRecorded actions:\n${JSON.stringify(body?.steps || [], null, 2)}`;
+    }
+
+    if (wantsStream) {
+      return createSseResponse(async (emit) => {
+        const result = await proxyCustomTextStream(
+          {
+            baseUrl: provider.baseUrl,
+            endpointPath: provider.endpointPath || '/chat/completions',
+            model: provider.model,
+            apiKey: provider.apiKey || body?.apiKey || '',
+            secretEnvName: provider.secretEnvName || '',
+            systemInstruction,
+            userPrompt,
+            temperature: typeof provider.temperature === 'number' ? provider.temperature : 0.6,
+            extraBody: provider.extraBody,
+            authHeader: provider.authHeader,
+            authPrefix: provider.authPrefix,
+          },
+          context.env as Record<string, string | undefined>,
+          false,
+          emit
+        );
+        emit('status', {
+          stage: 'parse',
+          message: `Memvalidasi JSON (${result.rawText.length} karakter, ${result.chunks} chunk)...`,
+          elapsedMs: result.elapsedMs,
+        });
+        const parsed = JSON.parse(extractJsonText(result.rawText));
+        emit('done', {
+          data: parsed,
+          chars: result.rawText.length,
+          chunks: result.chunks,
+          elapsedMs: result.elapsedMs,
+        });
+      });
     }
 
     const result = await proxyCustomTextCompletion(

@@ -1,4 +1,5 @@
 import {
+  createSseResponse,
   FLOW_SYSTEM_INSTRUCTION,
   jsonResponse,
   type PagesContext,
@@ -6,6 +7,7 @@ import {
   resolveGeminiApiKey,
   resolveTextModel,
   runGeminiJsonInteraction,
+  runGeminiJsonStreamInteraction,
 } from '../../../cloudflare/geminiShared';
 
 export const onRequestPost = async (context: PagesContext) => {
@@ -14,6 +16,7 @@ export const onRequestPost = async (context: PagesContext) => {
     const prompt = String(body?.prompt || '').trim();
     const palette = Array.isArray(body?.palette) ? body.palette.slice(0, 80) : [];
     const language = String(body?.language || 'id').trim();
+    const wantsStream = Boolean(body?.stream);
     if (!prompt) {
       return jsonResponse({ error: 'Deskripsi flow tidak boleh kosong.' }, 400);
     }
@@ -37,10 +40,34 @@ export const onRequestPost = async (context: PagesContext) => {
       stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
     }));
 
+    const model = resolveTextModel(body?.model);
+    const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+
+    if (wantsStream) {
+      return createSseResponse(async (emit) => {
+        const result = await runGeminiJsonStreamInteraction(
+          apiKey,
+          {
+            model,
+            systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+            input: inputPrompt,
+            thinkingLevel: 'low',
+          },
+          emit
+        );
+        emit('done', {
+          data: result.parsed,
+          chars: result.rawText.length,
+          chunks: result.chunks,
+          elapsedMs: result.elapsedMs,
+        });
+      });
+    }
+
     const parsed = await runGeminiJsonInteraction(apiKey, {
-      model: resolveTextModel(body?.model),
+      model,
       systemInstruction: FLOW_SYSTEM_INSTRUCTION,
-      input: `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`,
+      input: inputPrompt,
       thinkingLevel: 'low',
     });
     return jsonResponse(parsed);

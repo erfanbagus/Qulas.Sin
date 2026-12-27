@@ -482,13 +482,20 @@ html.dark #zoom-display {
   color: #cbd5e1 !important;
 }
 
-/* Canvas connection stroke harmonized with Marketplace Sky Blue (do NOT override active red wires or gate SVGs!) */
-.flow-editor svg[data-connection-id] path:not([stroke="#ef4444"]):not([stroke="#dc2626"]):not([stroke="#f59e0b"]) {
+/* Canvas connection stroke harmonized with Marketplace Sky Blue (do NOT override active red wires, transparent hit areas, or gate SVGs!) */
+.flow-editor svg[data-connection-id] path:not(.connection-hit-path):not([stroke="transparent"]):not([stroke="#ef4444"]):not([stroke="#dc2626"]):not([stroke="#f59e0b"]) {
   stroke: #0284c7;
 }
 
-html.dark .flow-editor svg[data-connection-id] path:not([stroke="#ef4444"]):not([stroke="#dc2626"]):not([stroke="#f59e0b"]) {
+html.dark .flow-editor svg[data-connection-id] path:not(.connection-hit-path):not([stroke="transparent"]):not([stroke="#ef4444"]):not([stroke="#dc2626"]):not([stroke="#f59e0b"]) {
   stroke: #38bdf8;
+}
+
+.flow-editor svg[data-connection-id] path.connection-hit-path,
+html.dark .flow-editor svg[data-connection-id] path.connection-hit-path,
+.flow-editor svg[data-connection-id] path[stroke="transparent"],
+html.dark .flow-editor svg[data-connection-id] path[stroke="transparent"] {
+  stroke: transparent !important;
 }
 
 /* Preserve active signal wire visibility in both modes */
@@ -2436,5 +2443,746 @@ html.dark .qs-comp-tour-btn:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ================================================================
+   AI LIVE STREAMING LOG VIEWER
+   ================================================================ */
+.qs-ai-opts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--qs-surface-2);
+  border: 1px solid var(--qs-border);
+}
+
+.qs-ai-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--qs-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.qs-ai-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--qs-accent);
+  cursor: pointer;
+}
+
+.qs-stream-panel {
+  border: 1px solid var(--qs-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b1120;
+  color: #e2e8f0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.qs-stream-panel.hidden {
+  display: none;
+}
+
+.qs-stream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #111827;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  flex-wrap: wrap;
+}
+
+.qs-stream-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  min-width: 0;
+}
+
+.qs-stream-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.qs-stream-dot.running {
+  background: #38bdf8;
+  box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65);
+  animation: qsStreamPulse 1.2s ease-out infinite;
+}
+
+.qs-stream-dot.done {
+  background: #22c55e;
+}
+
+.qs-stream-dot.error {
+  background: #ef4444;
+}
+
+@keyframes qsStreamPulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65); }
+  70% { box-shadow: 0 0 0 7px rgba(56, 189, 248, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+.qs-stream-meta {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.qs-stream-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.qs-stream-tab,
+.qs-stream-mini-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.7);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.qs-stream-tab:hover,
+.qs-stream-mini-btn:hover {
+  background: rgba(51, 65, 85, 0.9);
+  color: #f8fafc;
+}
+
+.qs-stream-tab.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.qs-stream-output {
+  max-height: 220px;
+  min-height: 110px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qs-stream-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.qs-stream-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: #38bdf8;
+  animation: qsCursorBlink 0.9s steps(1) infinite;
+}
+
+@keyframes qsCursorBlink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+.qs-stream-empty {
+  color: #64748b;
+  font-style: italic;
+}
+
+.qs-slog-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+}
+
+.qs-slog-line:last-child {
+  border-bottom: 0;
+}
+
+.qs-slog-time {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.qs-slog-msg {
+  color: #cbd5e1;
+  word-break: break-word;
+}
+
+.qs-slog-line.ok .qs-slog-msg { color: #4ade80; }
+.qs-slog-line.warn .qs-slog-msg { color: #fbbf24; }
+.qs-slog-line.err .qs-slog-msg { color: #f87171; }
+.qs-slog-line.info .qs-slog-msg { color: #7dd3fc; }
+
+.qs-ai-done-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #059669;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ================================================================
+   TOUCH PORT HIT AREAS & TAP-TO-CONNECT VISUAL FEEDBACK
+   ================================================================ */
+.port {
+  touch-action: none !important;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .port {
+    width: 16px !important;
+    height: 16px !important;
+    border-width: 2px !important;
+    border-color: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.28);
+  }
+  .port::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 40px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+    border-radius: 999px;
+    background: transparent;
+  }
+}
+
+.port.port-tap-selected {
+  transform: scale(1.45) !important;
+  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.45), 0 0 14px rgba(14, 165, 233, 0.7) !important;
+  z-index: 60 !important;
+}
+
+.port.port-target-valid {
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.42) !important;
+  animation: qsPortTargetPulse 1.15s ease-in-out infinite;
+  z-index: 55 !important;
+}
+
+.port.port-snap-hover {
+  transform: scale(1.6) !important;
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.55), 0 0 18px rgba(16, 185, 129, 0.85) !important;
+  z-index: 65 !important;
+}
+
+@keyframes qsPortTargetPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35); }
+  50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.14); }
+}
+
+/* ================================================================
+   MOBILE TOUCH DRAG GHOST
+   ================================================================ */
+#qs-touch-drag-ghost {
+  position: fixed;
+  z-index: 12000;
+  transform: translate(-50%, -120%);
+  pointer-events: none;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: var(--qs-accent, #0284c7);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(2, 132, 199, 0.42);
+  white-space: nowrap;
+}
+
+/* ================================================================
+   NATIVE-LIKE MOBILE CONNECT HINT, SELECTION BAR & ACTION SHEET
+   ================================================================ */
+#qs-mobile-connect-hint,
+#qs-mobile-selection-bar,
+#qs-more-backdrop,
+#qs-mobile-more-sheet {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  /* Simplified crisp top navbar */
+  #qulas-navbar {
+    height: calc(50px + env(safe-area-inset-top)) !important;
+    padding-top: env(safe-area-inset-top) !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    border-bottom: 1px solid var(--qs-border) !important;
+    box-shadow: 0 1px 8px rgba(15, 23, 42, 0.06) !important;
+  }
+
+  /* Keep topbar super simple: logo, hamburger, theme, AI icon, Sign In */
+  #qs-btn-new-comp,
+  #qs-btn-ai-flow,
+  #btn-marketplace,
+  #qs-btn-save-ws,
+  #qs-storage-badge,
+  #qulas-navbar button[title="Toggle Debug Console"] {
+    display: none !important;
+  }
+
+  #qs-btn-ai-settings span,
+  #qs-btn-theme span {
+    display: none !important;
+  }
+
+  #qs-btn-ai-settings,
+  #qs-btn-theme {
+    padding: 7px 8px !important;
+    min-width: 34px;
+    justify-content: center;
+  }
+
+  #qs-btn-auth {
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    border-radius: 999px !important;
+  }
+
+  /* Hide desktop sidebar toggle button on phones */
+  #sidebar-toggle {
+    display: none !important;
+  }
+
+  /* Compact minimap on mobile above bottom dock */
+  .minimap-container {
+    display: block !important;
+    width: 96px !important;
+    height: 96px !important;
+    right: 10px !important;
+    bottom: calc(68px + env(safe-area-inset-bottom)) !important;
+    border-radius: 12px !important;
+    z-index: 35 !important;
+    opacity: 0.92;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16) !important;
+  }
+
+  .minimap-container canvas {
+    width: 96px !important;
+    height: 96px !important;
+    display: block;
+  }
+
+  /* Backdrop behind bottom sheet */
+  #qs-sidebar-backdrop,
+  #qs-more-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.42);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    z-index: 940;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  #qs-sidebar-backdrop.visible,
+  #qs-more-backdrop.visible {
+    display: block;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Component Drawer as smooth Bottom Sheet */
+  #sidebar-container {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 62dvh !important;
+    max-height: 62dvh !important;
+    border-right: 0 !important;
+    border-top: 1px solid var(--qs-border) !important;
+    border-radius: 22px 22px 0 0 !important;
+    background: var(--qs-surface) !important;
+    box-shadow: 0 -16px 40px rgba(2, 6, 23, 0.24) !important;
+    z-index: 960 !important;
+    transform: translateY(0) !important;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  #sidebar-container::before {
+    content: "";
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--qs-border-strong, #94a3b8);
+    margin: 9px auto 2px;
+    flex-shrink: 0;
+    opacity: 0.7;
+  }
+
+  #sidebar-container.collapsed {
+    transform: translateY(115%) !important;
+    width: 100vw !important;
+    pointer-events: none !important;
+  }
+
+  #sidebar-container > div:first-child {
+    padding: 8px 14px 10px !important;
+    flex-shrink: 0;
+  }
+
+  #component-search {
+    border-radius: 12px !important;
+    padding: 10px 12px !important;
+    font-size: 14px !important;
+  }
+
+  #components-wrapper {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    padding: 4px 8px 20px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #components-wrapper .component-group > div {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    padding: 4px 6px 10px !important;
+  }
+
+  #components-wrapper .mipflow-component {
+    min-height: 52px !important;
+    height: auto !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+    gap: 6px;
+    position: relative;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #components-wrapper .mipflow-component:active {
+    transform: scale(0.97);
+  }
+
+  #components-wrapper .mipflow-component h4 {
+    padding: 0 !important;
+    font-size: 12.5px !important;
+    font-weight: 600;
+  }
+
+  /* Hide zoom controls card completely on mobile (use 2-finger pinch zoom) */
+  .zoom-controls {
+    display: none !important;
+  }
+
+  /* Native 5-tab Bottom Navigation Dock */
+  #qs-mobile-dock {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    height: calc(58px + env(safe-area-inset-bottom)) !important;
+    padding: 4px 6px env(safe-area-inset-bottom) !important;
+    background: var(--qs-surface) !important;
+    border-top: 1px solid var(--qs-border) !important;
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08) !important;
+    display: grid !important;
+    grid-template-columns: repeat(5, 1fr) !important;
+    align-items: center !important;
+    z-index: 980 !important;
+  }
+
+  #qs-mobile-dock .qs-dock-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 48px;
+    border-radius: 12px;
+    border: 0;
+    background: transparent;
+    color: var(--qs-muted, #64748b);
+    font-size: 10px;
+    font-weight: 600;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease, transform 0.12s ease;
+  }
+
+  #qs-mobile-dock .qs-dock-btn:active {
+    transform: scale(0.94);
+  }
+
+  #qs-mobile-dock .qs-dock-btn.active {
+    color: var(--qs-accent, #0284c7);
+  }
+
+  #qs-mobile-dock .qs-dock-ai {
+    position: relative;
+  }
+
+  .qs-dock-ai-fab {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: -18px;
+    background: linear-gradient(135deg, #0284c7, #6366f1);
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(2, 132, 199, 0.42);
+    border: 3px solid var(--qs-surface);
+  }
+
+  /* Tap-to-connect hint pill */
+  #qs-mobile-connect-hint.visible {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    top: calc(58px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 950;
+    padding: 8px 10px 8px 12px;
+    border-radius: 999px;
+    background: #0f172a;
+    color: #f8fafc;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.35);
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+  }
+
+  .qs-mch-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #38bdf8;
+    animation: qsStreamPulse 1.2s ease-out infinite;
+    flex-shrink: 0;
+  }
+
+  #qs-mch-cancel {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: 0;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Floating selection bar above dock */
+  #qs-mobile-selection-bar.visible {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    z-index: 930;
+    padding: 8px 10px 8px 14px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.94);
+    color: #f8fafc;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 10px 28px rgba(2, 6, 23, 0.32);
+  }
+
+  #qs-msb-label {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .qs-msb-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .qs-msb-btn {
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 0;
+    background: rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .qs-msb-btn.qs-msb-del {
+    background: #dc2626;
+    color: #ffffff;
+  }
+
+  /* "Lainnya" Action Sheet */
+  #qs-mobile-more-sheet {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    z-index: 970;
+    padding: 10px 14px 16px;
+    border-radius: 22px 22px 0 0;
+    background: var(--qs-surface);
+    border-top: 1px solid var(--qs-border);
+    box-shadow: 0 -16px 40px rgba(2, 6, 23, 0.25);
+    transform: translateY(115%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  #qs-mobile-more-sheet.open {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .qs-sheet-grab {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--qs-border-strong, #94a3b8);
+    margin: 0 auto 10px;
+    opacity: 0.7;
+  }
+
+  .qs-more-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--qs-text);
+    margin-bottom: 10px;
+    padding: 0 2px;
+  }
+
+  .qs-more-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .qs-more-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 11px 6px;
+    border-radius: 14px;
+    border: 1px solid var(--qs-border);
+    background: var(--qs-surface-2);
+    color: var(--qs-text);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  .qs-more-tile:active {
+    transform: scale(0.96);
+    background: color-mix(in srgb, var(--qs-accent) 12%, var(--qs-surface-2));
+  }
+
+  .qs-more-pwa-btn {
+    margin-top: 12px;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border-radius: 14px;
+    border: 0;
+    background: linear-gradient(135deg, #0284c7, #6366f1);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(2, 132, 199, 0.3);
+  }
+
+  /* AI Studio & Settings as mobile bottom sheets */
+  .qs-ai-modal .qs-modal,
+  #qs-ai-studio-modal .qs-modal,
+  .qs-aip-dialog {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: 92dvh !important;
+    border-radius: 22px 22px 0 0 !important;
+    margin-top: auto !important;
+  }
+
+  #qs-ai-studio-modal,
+  .qs-aip-overlay {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .qs-stream-output {
+    max-height: 30dvh;
+  }
+
+  /* Keep canvas content above bottom dock */
+  #tab-contents {
+    padding-bottom: calc(58px + env(safe-area-inset-bottom));
+  }
+
+  #qs-toast-stack {
+    top: calc(56px + env(safe-area-inset-top)) !important;
+    right: 10px !important;
+    left: 10px !important;
+    width: auto !important;
+  }
+}
+
 
 

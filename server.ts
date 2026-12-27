@@ -2,21 +2,52 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTts } from './cloudflare/customProvider.ts';
+import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTextStream, proxyCustomTts } from './cloudflare/customProvider.ts';
 import {
   COMPONENT_SYSTEM_INSTRUCTION,
   extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
+  formatSseEvent,
   resolveGeminiApiKey,
   resolveTextModel,
   runGeminiJsonInteraction,
+  runGeminiJsonStreamInteraction,
   runGeminiTtsInteraction,
+  sseHeaders,
 } from './cloudflare/geminiShared.ts';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+async function streamExpressSse(
+  req: express.Request,
+  res: express.Response,
+  runner: (emit: (event: 'status' | 'delta' | 'done' | 'error', data: Record<string, any>) => void) => Promise<void>
+) {
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+  });
+  const headers = sseHeaders();
+  Object.entries(headers).forEach(([k, v]) => res.setHeader(k, v));
+  res.status(200);
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  const emit = (event: 'status' | 'delta' | 'done' | 'error', data: Record<string, any>) => {
+    if (closed || res.writableEnded) return;
+    res.write(formatSseEvent(event, data));
+  };
+  try {
+    await runner(emit);
+  } catch (err: any) {
+    emit('error', { error: err?.message || 'Terjadi kesalahan saat streaming AI.' });
+  } finally {
+    if (!closed && !res.writableEnded) {
+      res.end();
+    }
+  }
+}
 
 async function startServer() {
   const app = express();
@@ -31,6 +62,7 @@ async function startServer() {
       const mode = String(req.body?.mode || 'component');
       const prompt = String(req.body?.prompt || '').trim();
       const language = String(req.body?.language || 'id').trim();
+      const wantsStream = Boolean(req.body?.stream) && mode !== 'test';
       if (!prompt && mode !== 'test') {
         return res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
       }
@@ -52,10 +84,34 @@ async function startServer() {
         return res.json({ ok: true, model, sample: JSON.stringify(parsed).slice(0, 120) });
       }
 
+      const inputPrompt = `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: 'low',
+            },
+            emit
+          );
+          emit('done', {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs,
+          });
+        });
+        return;
+      }
+
       const parsed = await runGeminiJsonInteraction(apiKey, {
         model,
         systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
-        input: `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`,
+        input: inputPrompt,
         thinkingLevel: 'low',
       });
       return res.json(parsed);
@@ -72,6 +128,7 @@ async function startServer() {
       const prompt = String(req.body?.prompt || '').trim();
       const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 80) : [];
       const language = String(req.body?.language || 'id').trim();
+      const wantsStream = Boolean(req.body?.stream);
       if (!prompt) {
         return res.status(400).json({ error: 'Deskripsi flow tidak boleh kosong.' });
       }
@@ -95,10 +152,35 @@ async function startServer() {
           stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
         }));
 
+      const model = resolveTextModel(req.body?.model);
+      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: 'low',
+            },
+            emit
+          );
+          emit('done', {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs,
+          });
+        });
+        return;
+      }
+
       const parsed = await runGeminiJsonInteraction(apiKey, {
-        model: resolveTextModel(req.body?.model),
+        model,
         systemInstruction: FLOW_SYSTEM_INSTRUCTION,
-        input: `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`,
+        input: inputPrompt,
         thinkingLevel: 'low',
       });
       return res.json(parsed);
@@ -182,6 +264,7 @@ async function startServer() {
       const prompt = String(req.body?.prompt || '').trim();
       const language = String(req.body?.language || 'id').trim();
       const provider = req.body?.provider || {};
+      const wantsStream = Boolean(req.body?.stream) && mode !== 'test';
 
       if (!prompt && mode !== 'test') {
         return res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
@@ -211,6 +294,42 @@ async function startServer() {
       }
 
       const allowLocalhost = process.env.NODE_ENV !== 'production';
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await proxyCustomTextStream(
+            {
+              baseUrl: provider.baseUrl,
+              endpointPath: provider.endpointPath || '/chat/completions',
+              model: provider.model,
+              apiKey: provider.apiKey || req.body?.apiKey || '',
+              secretEnvName: provider.secretEnvName || '',
+              systemInstruction,
+              userPrompt,
+              temperature: typeof provider.temperature === 'number' ? provider.temperature : 0.6,
+              extraBody: provider.extraBody,
+              authHeader: provider.authHeader,
+              authPrefix: provider.authPrefix,
+            },
+            process.env,
+            allowLocalhost,
+            emit
+          );
+          emit('status', {
+            stage: 'parse',
+            message: `Memvalidasi JSON (${result.rawText.length} karakter, ${result.chunks} chunk)...`,
+            elapsedMs: result.elapsedMs,
+          });
+          const parsed = JSON.parse(extractJsonText(result.rawText));
+          emit('done', {
+            data: parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs,
+          });
+        });
+        return;
+      }
+
       const result = await proxyCustomTextCompletion(
         {
           baseUrl: provider.baseUrl,
@@ -258,7 +377,7 @@ async function startServer() {
           text: req.body?.text,
           language: req.body?.language || provider.language,
           speed: typeof req.body?.speed === 'number' ? req.body.speed : provider.speed,
-          responseFormat: provider.responseFormat || 'mp3',
+          responseFormat: provider.responseFormat || undefined,
           apiKey: provider.apiKey || req.body?.apiKey || '',
           secretEnvName: provider.secretEnvName || '',
           extraBody: provider.extraBody,
@@ -281,10 +400,27 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: false,
+        ws: false,
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
       appType: 'spa',
+    });
+    // Vite 8 still emits transport.connect(...) inside /@vite/client even with hmr/ws: false.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) return next();
+        const patched = result.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR disabled in middlewareMode */'
+        );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {

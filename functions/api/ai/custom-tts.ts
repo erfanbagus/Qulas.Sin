@@ -14,7 +14,7 @@ export const onRequestPost = async (context: PagesContext) => {
         text: body?.text,
         language: body?.language || provider.language,
         speed: typeof body?.speed === 'number' ? body.speed : provider.speed,
-        responseFormat: provider.responseFormat || 'mp3',
+        responseFormat: provider.responseFormat || undefined,
         apiKey: provider.apiKey || body?.apiKey || '',
         secretEnvName: provider.secretEnvName || '',
         extraBody: provider.extraBody,
