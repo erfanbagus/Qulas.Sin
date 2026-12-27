@@ -607,13 +607,22 @@
         };
         window.__qsSanitizeCompScript = function (fnStr) {
             if (typeof fnStr !== 'string') return fnStr;
-            return fnStr.replace(
-                /mip4U\.global\[\s*([^\]\n]+?)\s*\]|(\b[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*)\.closest\(\s*(['"])\.cmp-ctr\3\s*\)/g,
-                function (match, bracketExpr, recv) {
-                    if (bracketExpr) return match;
-                    return 'window.__qsResolveCmp(' + recv + ',(function(){try{return scope}catch(_){return null}})(),this)';
-                }
-            );
+            // Also unwrap any previously persisted window.__qsResolveCmp(...) call to self-contained inline JS
+            const selfContained = (recv) =>
+                '(function(_e,_s,_c){try{if(_e&&typeof _e.closest==="function"){var _f=_e.closest(".cmp-ctr");if(_f)return _f}}catch(_x){}return(_s&&_s.element)||(_c&&_c.element)||null})(' +
+                recv + ',(function(){try{return scope}catch(_){return null}})(),this)';
+            return fnStr
+                .replace(
+                    /window\.__qsResolveCmp\(\s*([^,]+?)\s*,\s*\(function\(\)\{try\{return scope\}catch\(_\)\{return null\}\}\)\(\)\s*,\s*this\s*\)/g,
+                    function (_m, recv) { return selfContained(recv.trim()); }
+                )
+                .replace(
+                    /mip4U\.global\[\s*([^\]\n]+?)\s*\]|(\b[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*)\.closest\(\s*(['"])\.cmp-ctr\3\s*\)/g,
+                    function (match, bracketExpr, recv) {
+                        if (bracketExpr) return match;
+                        return selfContained(recv);
+                    }
+                );
         };
         // --- 1. KONFIGURASI & HELPER AUTH ---
         // const GOOGLE_CLIENT_ID = "715609785846-hb5oaut07rs49dm1gaj1g8rmmpulqjv4.apps.googleusercontent.com"; // GANTI DENGAN ID ANDA
