@@ -686,6 +686,29 @@ function extractJsonText(raw) {
   }
   return text;
 }
+function buildTourPromptAddendum(includeTour, language, kind) {
+  if (!includeTour) {
+    return kind === "flow" ? '\nAuto-Tour: disabled. You may return an empty "tourSteps": [].' : '\nAuto-Tour: disabled. Omit the "tour" field.';
+  }
+  const langLabel = language === "id" ? "Indonesian" : "English";
+  if (kind === "component") {
+    return `
+Auto-Tour: ENABLED (language: ${langLabel}).
+You MUST also include a "tour" object on the primary component (and in the top-level JSON if helpful) that clearly guides the user step-by-step:
+"tour": {
+  "title": "Short title",
+  "language": "${language === "id" ? "id-ID" : "en-US"}",
+  "description": "What this guide teaches",
+  "steps": [
+    { "title": "Step title", "narration": "Clear 1-2 sentence explanation explicitly mentioning port badges like I1, O1, buttons, and the Settings modal if present.", "action": "spotlight" }
+  ]
+}
+Include 3-5 concise steps covering: (1) purpose of the component, (2) exact role of EVERY port badge (I1, I2, O1, O2, etc.), (3) how to click/trigger or open the Settings modal, and (4) expected output flow.`;
+  }
+  return `
+Auto-Tour: ENABLED (language: ${langLabel}).
+You MUST generate 3-6 rich, natural "tourSteps" explaining the flow end-to-end, referencing exact nodeIds AND port badge labels (e.g. "sambungkan O1 ke I1") so the user understands how data flows across every node and how to test/configure each component (including any settings modal).`;
+}
 var COMPONENT_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
 YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, interactive, clickable Component Objects and an EXAMPLE usage flow.
 
@@ -704,15 +727,23 @@ Schema:
       "description": "Concise functional description",
       "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
       "style": "",
-      "state": { "count": 0 },
+      "state": { "value": 0 },
       "ports": [
-        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
-        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "label": "I1", "description": "Incoming data", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "label": "O1", "description": "Processed output", "className": "bg-teal-500" }
       ],
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
+      "template": "<div class=\\"w-44 ...\\">...</div>",
       "script": {
         "main": "function(data, scope, portId) { ... }",
-        "onAction": "function(el) { ... }"
+        "openSettings": "function(el) { ... }"
+      },
+      "tour": {
+        "title": "Panduan Singkat",
+        "language": "id-ID",
+        "description": "Menjelaskan fungsi komponen dan pin",
+        "steps": [
+          { "title": "Kenalan", "narration": "...", "action": "spotlight" }
+        ]
       }
     }
   ],
@@ -720,7 +751,7 @@ Schema:
     "title": "Example Usage",
     "description": "Demonstrates the component logic clearly",
     "flow": [
-      { "id": "demo-1", "type": "ComponentName", "position": { "x": 100, "y": 100 }, "state": { "count": 0 } },
+      { "id": "demo-1", "type": "ComponentName", "position": { "x": 100, "y": 100 }, "state": { "value": 0 } },
       { "id": "demo-2", "type": "debug-component", "position": { "x": 380, "y": 100 }, "state": {} }
     ],
     "connections": [
@@ -731,21 +762,33 @@ Schema:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: UI & STYLING (Tailwind CSS)**
-- Use clean Tailwind CSS classes inside \`template\` with crisp light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
-- Keep components compact, readable, and visually polished (header bar + interactive body).
+**RULE A: FLEXIBLE, MODERN TAILWIND CSS (NOT RIGID BOOTSTRAP)**
+- Express creative, domain-matched Tailwind styling inside \`template\` \u2014 do NOT force every component into the exact same stiff indigo header rectangle!
+  - Trigger/Button: sleek pill or gradient capsule card with glowing accent.
+  - Sensor/Display/Monitor: clean dark glass or crisp minimalist telemetry layout with \`tabular-nums\`.
+  - Processor/Router/Filter: airy modern card with subtle border/ring, concise icon badge, and clean status chip.
+  - Always support both light & dark modes harmoniously (\`bg-white/95 dark:bg-slate-900/95\`, \`border-slate-200/80 dark:border-slate-700/80\`).
+- Keep the canvas card **ultra-clean & compact**. Do NOT cram long forms, tables, or 5+ settings directly onto the card!
+- **Settings / Detail Modal Pattern (when helpful)**:
+  - Whenever a component has multiple parameters, rules, API URLs, filters, templates, or rich output inspection, keep only the summary/status + quick action button on the canvas card, and add a sleek **\u2699** button that calls:
+    \`mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' })\`
+  - Inside modal \`html\`, wire buttons/inputs with \`mip4U.global['\${this.id}'].saveSettings(this)\` (or \`this.closest('.cmp-ctr').id\` \u2014 \`openNodeModal\` auto-rewrites it too) and close via \`mip4U.global.closeNodeModal()\`.
+  - Always escape dynamic user values before putting them into modal HTML strings.
 - Use a valid 24x24 Lucide-style SVG for \`icon\`.
-- Stop pointer drag bubbling on interactive inputs/buttons only when helpful (do NOT break normal button clicks).
 
-**RULE B: SMART PIN (PORT) RULES**
-- **Flexible pins**: Design the exact \`in\` and \`out\` pins needed by the component \u2014 do NOT add pointless dummy pins.
-- **Default rule**: Any standard processing or interactive component should include **at least 1 \`in\` pin AND at least 1 \`out\` pin** (e.g. \`port-in\` and \`port-out\`).
-- **Exception**: Only omit \`in\` for pure trigger/source components (e.g. Button/Clock with 1+ \`out\` only), and only omit \`out\` for pure display/sink components (e.g. LED/Logger/Debug with 1+ \`in\` only). Never return 0 ports.
+**RULE B: SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS**
+- **ONLY add ports the component genuinely needs** \u2014 NEVER add useless dummy ports!
+  - **Pure trigger / source** (e.g., Button, Test Trigger, Clock, Manual Input, Random Generator): **ONLY \`out\` port(s)** (no \`in\` port unless it also needs an external trigger/reset!).
+  - **Pure display / sink** (e.g., Debug, LED, Chart, Toast, Logger, Viewer): **ONLY \`in\` port(s)** (no \`out\` port unless it explicitly forwards events!).
+  - **Middle processor / transformer / router / interactive logic** (e.g., Counter, Filter, HTTP, Formatter, Switch-with-Input, AI Node): **BOTH \`in\` and \`out\` port(s)** matched to the actual data flow & branches (e.g., If/Else -> 1 \`in\` + 2 \`out\` for true/false; Math Add -> 2 \`in\` + 1 \`out\`).
+  - Never return 0 ports.
+- **Port label badge (\`[LETTER][NUMBER]\`) \u2014 MANDATORY on EVERY port**:
+  - Format: exactly 1 uppercase letter + 1\u20132 digits: e.g. \`I1\`, \`I2\` for inputs, \`O1\`, \`O2\` for outputs (or semantic like \`R1\` reset, \`T1\` true, \`F1\` false).
+  - Include a brief \`description\` on every port so hover tooltips and Tours clearly explain what \`I1\`, \`O1\`, etc. do.
 - **Port Positioning (aligned to card width)**:
-  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\`.
-  - Output ports: match card right edge (\`w-40\`=160px \u2192 \`x: 154\`, \`w-44\`=176px \u2192 \`x: 170\`, \`w-48\`=192px \u2192 \`x: 186\`, \`w-52\`=208px \u2192 \`x: 202\`, \`w-56\`=224px \u2192 \`x: 218\`), \`className: "bg-teal-500"\`.
-  - Space multiple ports vertically by at least 26px (e.g., \`y: 44, 70, 96\`) so they never overlap the header or each other.
-  - Use clear, semantic \`portId\` values (\`port-in\`, \`port-reset\`, \`port-out\`, \`port-out-true\`, \`port-out-false\`).
+  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or \`bg-rose-500\` for reset/error).
+  - Output ports: match card right edge (\`w-36\`=138, \`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218), \`className: "bg-teal-500"\` (or \`bg-emerald-500\` / \`bg-amber-500\` for branches).
+  - Space multiple ports vertically by at least 28px (e.g., \`y: 34, 64, 94\`) so port badges never overlap.
 
 **RULE C: CLICKABLE INTERACTIVE EVENTS**
 - AQULAS does NOT support \`addEventListener\` or \`<script>\` tags inside \`template\`.
@@ -757,44 +800,48 @@ Schema:
   - Update DOM safely (check element exists before writing \`innerText\`/\`value\`).
   - Push output downstream using: \`mip4U.global.executeFlow(this.id, 'port-out', outputData)\`.
 
-**RULE D: SCRIPT & FLOW LOGIC**
+**RULE D: SMART, DEFENSIVE SCRIPT & FLOW LOGIC**
 - \`script.main(data, scope, portId)\` is MANDATORY.
   - Handle incoming data cleanly by checking \`portId\` when there are multiple input pins (e.g. \`if (portId === 'port-reset') { ... }\`).
   - Guard DOM lookups with null checks (\`const el = scope.element?.querySelector('#display'); if (el) el.innerText = ...;\`).
+  - Handle edge cases cleanly (null/undefined, string vs number vs object payloads, invalid JSON, empty input).
   - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (returning + calling executeFlow would double-fire outputs).
-  - Never leave placeholder code like \`return data;\` when the component is supposed to transform, display, filter, toggle, or emit events.
+  - For pure sink/display components with 0 output ports, update DOM and state without calling \`executeFlow\`.
+  - Never leave placeholder code like \`return data;\` when the component is supposed to transform, display, filter, toggle, configure, or emit events.
 
-### 3. GOLDEN EXAMPLE
+### 3. GOLDEN EXAMPLE (clean card + modal settings + smart ports + labels)
 {
   "components": [
     {
-      "name": "SmartCounter",
-      "description": "Interactive counter with +1, Reset button, incoming pulse input, and live output",
-      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><rect x=\\"3\\" y=\\"4\\" width=\\"18\\" height=\\"16\\" rx=\\"2\\"/><path d=\\"M8 12h4\\"/><path d=\\"M10 10v4\\"/><path d=\\"M16 10v4\\"/></svg>",
+      "name": "ThresholdFilter",
+      "description": "Passes incoming numbers to O1 when above threshold or O2 otherwise; threshold is configured cleanly via modal",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><path d=\\"M22 3H2l8 9.46V19l4 2v-8.54L22 3z\\"/></svg>",
       "style": "",
-      "state": { "count": 0, "step": 1 },
+      "state": { "threshold": 50, "last": null, "passed": null },
       "ports": [
-        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
-        { "x": -6, "y": 76, "type": "in", "portId": "port-reset", "className": "bg-rose-500" },
-        { "x": 170, "y": 60, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "label": "I1", "description": "Angka masukan", "className": "bg-orange-500" },
+        { "x": 170, "y": 32, "type": "out", "portId": "port-pass", "label": "O1", "description": "Lolos (>= batas)", "className": "bg-emerald-500" },
+        { "x": 170, "y": 64, "type": "out", "portId": "port-block", "label": "O2", "description": "Di bawah batas", "className": "bg-rose-500" }
       ],
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm flex flex-col overflow-hidden\\"><div class=\\"bg-indigo-600 text-white text-[11px] font-bold px-3 py-1.5 flex items-center justify-between\\"><span>Smart Counter</span><span class=\\"opacity-80 text-[10px]\\">+1</span></div><div class=\\"p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><span id=\\"display\\" class=\\"text-2xl font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums\\">0</span><div class=\\"flex items-center gap-1\\"><button type=\\"button\\" class=\\"px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].increment(this)\\">+</button><button type=\\"button\\" class=\\"px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].reset(this)\\">R</button></div></div></div></div>",
+      "template": "<div class=\\"w-44 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-md p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><div class=\\"flex items-center gap-1.5 min-w-0\\"><span class=\\"w-2 h-2 rounded-full bg-emerald-500 shrink-0\\"></span><span class=\\"text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate\\">Threshold</span></div><button type=\\"button\\" title=\\"Pengaturan\\" class=\\"w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].openSettings(this)\\">&#9881;</button></div><div class=\\"flex items-baseline justify-between rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2\\"><span id=\\"limit-lbl\\" class=\\"text-[11px] font-semibold text-slate-500 dark:text-slate-400\\">&ge; 50</span><span id=\\"last-val\\" class=\\"text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums\\">&mdash;</span></div></div>",
       "script": {
-        "main": "function(data, scope, portId) { if (portId === 'port-reset') { scope.state.count = 0; } else if (data !== undefined && data !== null) { const inc = typeof data === 'number' ? data : Number(scope.state.step || 1); scope.state.count = (Number(scope.state.count) || 0) + (Number.isFinite(inc) ? inc : 1); } const disp = scope.element && scope.element.querySelector('#display'); if (disp) disp.innerText = scope.state.count; mip4U.global.executeFlow(scope.id, 'port-out', scope.state.count); }",
-        "increment": "function(el) { this.state.count = (Number(this.state.count) || 0) + (Number(this.state.step) || 1); const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = this.state.count; mip4U.global.executeFlow(this.id, 'port-out', this.state.count); }",
-        "reset": "function(el) { this.state.count = 0; const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = 0; mip4U.global.executeFlow(this.id, 'port-out', 0); }"
+        "main": "function(data, scope, portId) { const num = Number(data); if (!Number.isFinite(num)) return; const limit = Number(scope.state.threshold) || 0; const ok = num >= limit; scope.state.last = num; scope.state.passed = ok; const valEl = scope.element && scope.element.querySelector('#last-val'); if (valEl) { valEl.innerText = num; valEl.className = 'text-base font-mono font-bold tabular-nums ' + (ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'); } mip4U.global.executeFlow(scope.id, ok ? 'port-pass' : 'port-block', num); }",
+        "openSettings": "function(el) { const id = this.id; const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global[\\u0027' + id + '\\u0027].saveSettings(this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
+        "saveSettings": "function(el) { const inp = document.getElementById('qs-thr-inp'); const val = inp ? Number(inp.value) : 0; this.state.threshold = Number.isFinite(val) ? val : 0; const lbl = this.element && this.element.querySelector('#limit-lbl'); if (lbl) lbl.innerText = '>= ' + this.state.threshold; mip4U.global.closeNodeModal(); }"
       }
     }
   ],
   "example": {
-    "title": "Smart Counter Demo",
-    "description": "Counts incoming pulses or direct button clicks and emits the total",
+    "title": "Threshold Filter Demo",
+    "description": "Sorts incoming values to O1 (>= 50) or O2 (< 50)",
     "flow": [
-      { "id": "ctr-1", "type": "SmartCounter", "position": { "x": 160, "y": 100 }, "state": { "count": 0, "step": 1 } },
-      { "id": "dbg-1", "type": "debug-component", "position": { "x": 420, "y": 100 }, "state": {} }
+      { "id": "btn-1", "type": "button-component", "position": { "x": 60, "y": 110 }, "state": {} },
+      { "id": "flt-1", "type": "ThresholdFilter", "position": { "x": 280, "y": 90 }, "state": { "threshold": 50 } },
+      { "id": "dbg-1", "type": "debug-component", "position": { "x": 540, "y": 70 }, "state": {} }
     ],
     "connections": [
-      { "source": { "nodeId": "ctr-1", "portId": "port-out" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
+      { "source": { "nodeId": "btn-1", "portId": "port-0" }, "target": { "nodeId": "flt-1", "portId": "port-in" } },
+      { "source": { "nodeId": "flt-1", "portId": "port-pass" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
     ]
   }
 }`;
@@ -809,15 +856,15 @@ Return STRICT JSON only matching this schema:
       "id": "custom-unique-id",
       "name": "Custom Name",
       "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\">...</svg>",
-      "template": "<div>...</div>",
+      "template": "<div class=\\"w-44 rounded-2xl ...\\">...</div>",
       "style": "",
       "state": {},
       "ports": [
-        { "x": -6, "y": 24, "type": "in", "portId": "port-0", "className": "bg-sky-500" },
-        { "x": 160, "y": 24, "type": "out", "portId": "port-1", "className": "bg-emerald-500" }
+        { "x": -6, "y": 36, "type": "in", "portId": "port-in", "label": "I1", "description": "Incoming data", "className": "bg-orange-500" },
+        { "x": 170, "y": 36, "type": "out", "portId": "port-out", "label": "O1", "description": "Output data", "className": "bg-teal-500" }
       ],
       "script": {
-        "main": "function(data, scope, portId) { return data; }"
+        "main": "function(data, scope, portId) { ... }"
       }
     }
   ],
@@ -839,7 +886,7 @@ Return STRICT JSON only matching this schema:
   "tourSteps": [
     {
       "title": "Langkah 1",
-      "narration": "Penjelasan singkat dalam bahasa sesuai permintaan pengguna",
+      "narration": "Penjelasan singkat menyebut label pin seperti O1 -> I1 dalam bahasa sesuai permintaan pengguna",
       "nodeId": "nd-1"
     }
   ]
@@ -847,10 +894,12 @@ Return STRICT JSON only matching this schema:
 
 Rules:
 - Reuse existing palette components whenever possible (use their EXACT id and EXACT portIds/types).
+- For any new customComponents: use flexible modern Tailwind (no rigid Bootstrap boxes), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and use mip4U.global.openNodeModal(...) when a component needs settings without cluttering its card.
+- Inside custom script methods always use this.id / this.state / this.element (never this.closest('.cmp-ctr').id).
 - Only connect an 'out' port to an 'in' port! Never connect in-to-in or out-to-out.
 - Lay out nodes neatly from left to right with ~260px horizontal spacing and ~150px vertical spacing so wires are crisp and non-overlapping.
 - Start x at 80 and y at 100.
-- Generate helpful tourSteps explaining how the flow works in the same language as the user's prompt.`;
+- Generate helpful tourSteps referencing node roles AND port badge labels (I1, O1, etc.) in the same language as the user's prompt.`;
 var COMPONENT_UPDATE_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
 YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according to the user's instructions and return STRICT JSON ONLY.
 
@@ -983,12 +1032,13 @@ async function startServer() {
         return res.status(400).json({ error: "Tidak ada komponen yang dipilih untuk diperbarui." });
       }
       const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+      const includeTour = req.body?.includeTour !== false;
       const inputPrompt = isUpdate ? buildComponentUpdateUserPrompt({
         prompt,
         language,
         components: req.body.components,
         preserveStructure: req.body?.preserveStructure !== false
-      }) : `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.
+      }) : `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.${buildTourPromptAddendum(includeTour, language, "component")}
 User request: ${prompt}`;
       if (wantsStream) {
         await streamExpressSse(req, res, async (emit) => {
@@ -1049,8 +1099,9 @@ User request: ${prompt}`;
         })) : [],
         stateKeys: c.state && typeof c.state === "object" ? Object.keys(c.state) : []
       }));
+      const includeTour = req.body?.includeTour !== false;
       const model = resolveTextModel(req.body?.model);
-      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
+      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.${buildTourPromptAddendum(includeTour, language, "flow")}
 
 Available palette components:
 ${JSON.stringify(paletteSummary, null, 2)}
@@ -1162,8 +1213,9 @@ ${JSON.stringify(steps, null, 2)}`,
       if (!prompt && mode !== "test") {
         return res.status(400).json({ error: "Prompt tidak boleh kosong." });
       }
+      const includeTour = req.body?.includeTour !== false;
       let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
-      let userPrompt = `Preferred language: ${language === "id" ? "Indonesian" : "English"}.
+      let userPrompt = `Preferred language: ${language === "id" ? "Indonesian" : "English"}.${buildTourPromptAddendum(includeTour, language, "component")}
 User request: ${prompt}`;
       if (mode === "test") {
         systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
@@ -1188,7 +1240,7 @@ User request: ${prompt}`;
           stateKeys: c.state && typeof c.state === "object" ? Object.keys(c.state) : []
         }));
         systemInstruction = FLOW_SYSTEM_INSTRUCTION;
-        userPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
+        userPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.${buildTourPromptAddendum(includeTour, language, "flow")}
 
 Available palette components:
 ${JSON.stringify(paletteSummary, null, 2)}

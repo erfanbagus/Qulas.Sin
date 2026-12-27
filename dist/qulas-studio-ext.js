@@ -1745,6 +1745,7 @@
         startedAt: 0,
         lastResultMode: null,
         lastResultSummary: '',
+        lastTour: null,
       };
 
       const isStreamPrefOn = () => {
@@ -1752,6 +1753,9 @@
       };
       const isAutoClosePrefOn = () => {
         try { return localStorage.getItem('qs_ai_auto_close') === '1'; } catch (e) { return false; }
+      };
+      const isAutoTourPrefOn = () => {
+        try { return localStorage.getItem('qs_ai_auto_tour') !== '0'; } catch (e) { return true; }
       };
 
       QulasExt.appendAIStreamLog = (message, level = 'info') => {
@@ -1857,11 +1861,16 @@
             doneBar.classList.remove('hidden');
             const msgEl = doneBar.querySelector('#qs-ai-done-text');
             const openBtn = doneBar.querySelector('#qs-ai-done-open');
+            const tourBtn = doneBar.querySelector('#qs-ai-done-tour');
             if (msgEl) msgEl.textContent = st.lastResultSummary;
             if (openBtn) {
               openBtn.textContent = st.lastResultMode === 'flow'
                 ? 'Lihat di Kanvas'
                 : (st.lastResultMode === 'update_editor' ? 'Kembali ke Editor' : 'Buka Daftar Komponen');
+            }
+            if (tourBtn) {
+              const hasTour = !!(st.lastTour && Array.isArray(st.lastTour.steps) && st.lastTour.steps.length > 0);
+              tourBtn.classList.toggle('hidden', !hasTour);
             }
           } else {
             doneBar.classList.add('hidden');
@@ -1875,6 +1884,17 @@
         if (QulasExt.aiStreamState.lastResultMode === 'component' || QulasExt.aiStreamState.lastResultMode === 'update') {
           mip.global.toggleStagingModal(true);
         }
+      };
+
+      QulasExt.playLastAITour = () => {
+        const tour = QulasExt.aiStreamState.lastTour;
+        if (!tour || !Array.isArray(tour.steps) || tour.steps.length === 0) {
+          QulasExt.toast('Belum ada tour otomatis pada hasil terakhir.', 'info');
+          return;
+        }
+        const modal = document.getElementById('qs-ai-studio-modal');
+        if (modal) modal.classList.add('hidden');
+        QulasExt.playTour(tour);
       };
 
       QulasExt.openAIStudio = (mode = 'component') => {
@@ -1916,6 +1936,10 @@
                       <input type="checkbox" id="qs-ai-stream-toggle" class="rounded accent-sky-600" />
                       <span>Mode Streaming</span>
                     </label>
+                    <label class="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer select-none" title="Setelah komponen atau flow selesai dibuat, sertakan panduan Tour interaktif otomatis">
+                      <input type="checkbox" id="qs-ai-autotour-toggle" class="rounded accent-emerald-600" />
+                      <span>Buat Tour Otomatis</span>
+                    </label>
                     <label class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer select-none">
                       <input type="checkbox" id="qs-ai-autoclose-toggle" class="rounded accent-sky-600" />
                       <span>Tutup otomatis</span>
@@ -1952,7 +1976,10 @@
 
                 <div id="qs-ai-done-bar" class="hidden qs-ai-done-bar">
                   <span id="qs-ai-done-text">Hasil siap digunakan.</span>
-                  <button type="button" id="qs-ai-done-open" onclick="QulasExt.openLastAIResult()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0">Lihat Hasil</button>
+                  <div class="qs-ai-done-actions">
+                    <button type="button" id="qs-ai-done-tour" onclick="QulasExt.playLastAITour()" class="hidden px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shrink-0">▶ Putar Tour</button>
+                    <button type="button" id="qs-ai-done-open" onclick="QulasExt.openLastAIResult()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0">Lihat Hasil</button>
+                  </div>
                 </div>
               </div>
               <div class="px-4 md:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 flex items-center justify-end gap-2 shrink-0">
@@ -1968,6 +1995,11 @@
           streamToggle.checked = isStreamPrefOn();
           streamToggle.addEventListener('change', () => {
             try { localStorage.setItem('qs_ai_stream_mode', streamToggle.checked ? '1' : '0'); } catch (e) {}
+          });
+          const autoTourToggle = modal.querySelector('#qs-ai-autotour-toggle');
+          autoTourToggle.checked = isAutoTourPrefOn();
+          autoTourToggle.addEventListener('change', () => {
+            try { localStorage.setItem('qs_ai_auto_tour', autoTourToggle.checked ? '1' : '0'); } catch (e) {}
           });
           const autoCloseToggle = modal.querySelector('#qs-ai-autoclose-toggle');
           autoCloseToggle.checked = isAutoClosePrefOn();
@@ -1993,10 +2025,12 @@
         const btn = document.getElementById('qs-ai-submit');
         const stopBtn = document.getElementById('qs-ai-stop');
         const streamToggle = document.getElementById('qs-ai-stream-toggle');
+        const autoTourToggle = document.getElementById('qs-ai-autotour-toggle');
         const autoCloseToggle = document.getElementById('qs-ai-autoclose-toggle');
         const prompt = (promptEl?.value || '').trim();
         const language = langEl?.value || 'id';
         const useStream = streamToggle ? streamToggle.checked : isStreamPrefOn();
+        const includeTour = autoTourToggle ? autoTourToggle.checked : isAutoTourPrefOn();
         const autoClose = autoCloseToggle ? autoCloseToggle.checked : isAutoClosePrefOn();
 
         if (!prompt) {
@@ -2025,6 +2059,7 @@
         st.abortCtrl = abortCtrl;
         st.lastResultMode = QulasExt.aiMode;
         st.lastResultSummary = '';
+        st.lastTour = null;
         st.view = useStream ? 'stream' : 'log';
 
         st.timerId = setInterval(() => {
@@ -2163,14 +2198,20 @@
               const prev = tgt.raw || {};
               const normIcon = QulasExt.normalizeSvgTo24(ret.icon || prev.icon || '').svg;
               const srcPorts = Array.isArray(ret.ports) && ret.ports.length > 0 ? ret.ports : (tgt.serialized.ports || []);
-              const cleanPorts = srcPorts.map((p, i) => ({
-                ...p,
-                x: Math.round(Number(p.x) || 0),
-                y: Math.round(Number(p.y) || 0),
-                type: p.type || 'in',
-                portId: p.portId || `port-${i}`,
-                className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
-              }));
+              const cleanPorts = srcPorts.map((p, i) => {
+                const rawLbl = typeof p.label === 'string' ? p.label.trim().toUpperCase() : '';
+                const normLbl = /^[A-Z][0-9]{1,2}$/.test(rawLbl) ? rawLbl : undefined;
+                return {
+                  ...p,
+                  x: Math.round(Number(p.x) || 0),
+                  y: Math.round(Number(p.y) || 0),
+                  type: p.type || 'in',
+                  portId: p.portId || `port-${i}`,
+                  ...(normLbl ? { label: normLbl } : {}),
+                  ...(typeof p.description === 'string' && p.description.trim() ? { description: p.description.trim() } : {}),
+                  className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
+                };
+              });
               const cleanScript = {};
               const rawScript = ret.script && typeof ret.script === 'object' ? ret.script : (tgt.serialized.script || {});
               Object.keys(rawScript).forEach((k) => {
@@ -2243,20 +2284,20 @@
             const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, language, model: textProv.model, apiKey, stream: useStream }
-              : { mode: 'component', prompt, language, stream: useStream, provider: { ...customProvPayload, apiKey } };
+              ? { prompt, language, model: textProv.model, apiKey, stream: useStream, includeTour }
+              : { mode: 'component', prompt, language, stream: useStream, includeTour, provider: { ...customProvPayload, apiKey } };
 
             if (useStream) {
               data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextStream({ mode: 'component', prompt, language, model: textProv.model, apiKey }, streamCallbacks)
-                  : QulasExt.directCustomTextStream({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+                  ? QulasExt.directGeminiTextStream({ mode: 'component', prompt, language, includeTour, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'component', prompt, language, includeTour, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
               ));
             } else {
               data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, model: textProv.model, apiKey })
-                  : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, provider: { ...customProvPayload, apiKey } })
+                  ? QulasExt.directGeminiTextCall({ mode: 'component', prompt, language, includeTour, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'component', prompt, language, includeTour, provider: { ...customProvPayload, apiKey } })
               ));
               st.rawText = JSON.stringify(data, null, 2);
               st.chars = st.rawText.length;
@@ -2266,9 +2307,34 @@
             const comps = Array.isArray(data.components) ? data.components : [data];
             comps.forEach((c) => {
               if (c.icon) c.icon = QulasExt.normalizeSvgTo24(c.icon).svg;
+              if (Array.isArray(c.ports)) {
+                let inSeq = 0;
+                let outSeq = 0;
+                c.ports = c.ports.map((p, idx) => {
+                  const pType = p.type === 'out' ? 'out' : 'in';
+                  const rawLbl = typeof p.label === 'string' ? p.label.trim().toUpperCase() : '';
+                  const autoLbl = pType === 'out' ? `O${++outSeq}` : `I${++inSeq}`;
+                  const normLbl = /^[A-Z][0-9]{1,2}$/.test(rawLbl) ? rawLbl : autoLbl;
+                  return {
+                    ...p,
+                    type: pType,
+                    portId: p.portId || `port-${idx}`,
+                    label: normLbl,
+                    ...(typeof p.description === 'string' && p.description.trim() ? { description: p.description.trim() } : {}),
+                  };
+                });
+              }
               QulasExt.ensureStagingKey(c);
               c._rev = 1;
             });
+            if (includeTour && data.tour && Array.isArray(data.tour.steps) && data.tour.steps.length > 0 && comps[0] && !comps[0].tour) {
+              comps[0].tour = data.tour;
+            }
+            const generatedTour = includeTour
+              ? (comps.find((c) => c.tour && Array.isArray(c.tour.steps) && c.tour.steps.length > 0)?.tour || (data.tour && Array.isArray(data.tour.steps) && data.tour.steps.length > 0 ? data.tour : null))
+              : null;
+            st.lastTour = generatedTour;
+
             state.stagingList = [...state.stagingList, ...comps];
             if (data.example) {
               if (!state.stagedExamples) state.stagedExamples = [];
@@ -2277,16 +2343,16 @@
             const compNames = comps.map((c) => c.name || 'Component');
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'component';
-            st.lastResultSummary = `${comps.length} komponen siap ditinjau (${provLabel}).`;
+            st.lastResultSummary = `${comps.length} komponen siap ditinjau${generatedTour ? ' + Tour otomatis siap' : ''} (${provLabel}).`;
             st.running = false;
-            QulasExt.appendAIStreamLog(`✓ Selesai! ${comps.length} komponen berhasil di-parse dan masuk ke Staging List.`, 'success');
-            QulasExt.toast(`${comps.length} komponen berhasil dibuat (${provLabel})!`, 'success');
+            QulasExt.appendAIStreamLog(`✓ Selesai! ${comps.length} komponen masuk ke Staging List${generatedTour ? ` (${generatedTour.steps.length} langkah tour siap diputar)` : ''}.`, 'success');
+            QulasExt.toast(`${comps.length} komponen berhasil dibuat${generatedTour ? ' + Tour!' : ''}`, 'success');
             QulasExt.appendAIPromptLog({
               ...logMeta,
               targetNames: compNames,
               targetKeys: comps.map((c) => c._qsKey || ''),
               status: 'success',
-              summary: `${comps.length} komponen dibuat: ${compNames.join(', ')}`,
+              summary: `${comps.length} komponen dibuat: ${compNames.join(', ')}${generatedTour ? ' (+Tour)' : ''}`,
               chars: st.chars,
               elapsedMs: st.elapsedMs,
             });
@@ -2306,7 +2372,7 @@
                 palette.push({
                   id: c.id,
                   name: c.name,
-                  ports: (cfg?.ports || []).map((p, i) => ({ portId: p.portId || `port-${i}`, type: p.type })),
+                  ports: (cfg?.ports || []).map((p, i) => ({ portId: p.portId || `port-${i}`, type: p.type, ...(p.label ? { label: p.label } : {}) })),
                   state: cfg?.state || {},
                 });
               });
@@ -2315,40 +2381,41 @@
             const endpoint = isGemini ? '/api/gemini/generate-flow' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
-              ? { prompt, palette, language, model: textProv.model, apiKey, stream: useStream }
-              : { mode: 'flow', prompt, palette, language, stream: useStream, provider: { ...customProvPayload, apiKey } };
+              ? { prompt, palette, language, model: textProv.model, apiKey, stream: useStream, includeTour }
+              : { mode: 'flow', prompt, palette, language, stream: useStream, includeTour, provider: { ...customProvPayload, apiKey } };
 
             if (useStream) {
               data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextStream({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey }, streamCallbacks)
-                  : QulasExt.directCustomTextStream({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
+                  ? QulasExt.directGeminiTextStream({ mode: 'flow', prompt, palette, language, includeTour, model: textProv.model, apiKey }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'flow', prompt, palette, language, includeTour, provider: { ...customProvPayload, apiKey } }, streamCallbacks)
               ));
             } else {
               data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
                 isGemini
-                  ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, model: textProv.model, apiKey })
-                  : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, provider: { ...customProvPayload, apiKey } })
+                  ? QulasExt.directGeminiTextCall({ mode: 'flow', prompt, palette, language, includeTour, model: textProv.model, apiKey })
+                  : QulasExt.directCustomTextCall({ mode: 'flow', prompt, palette, language, includeTour, provider: { ...customProvPayload, apiKey } })
               ));
               st.rawText = JSON.stringify(data, null, 2);
               st.chars = st.rawText.length;
               st.chunks = 1;
             }
 
-            QulasExt.applyGeneratedFlow(data, language);
+            const flowTour = QulasExt.applyGeneratedFlow(data, language, includeTour);
+            st.lastTour = includeTour ? flowTour : null;
             const nodeCnt = (data.nodes || []).length;
             const connCnt = (data.connections || []).length;
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'flow';
-            st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" berhasil dipasang di kanvas.`;
+            st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" dipasang di kanvas${flowTour ? ` (${flowTour.steps.length} langkah tour siap)` : ''}.`;
             st.running = false;
-            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi) dipasang ke kanvas.`, 'success');
-            QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat (${provLabel})!`, 'success');
+            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi${flowTour ? `, ${flowTour.steps.length} langkah tour` : ''}) dipasang ke kanvas.`, 'success');
+            QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat${flowTour ? ' + Tour!' : ''}`, 'success');
             QulasExt.appendAIPromptLog({
               ...logMeta,
               targetNames: data.title ? [data.title] : [],
               status: 'success',
-              summary: `Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi)`,
+              summary: `Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi)${flowTour ? ' (+Tour)' : ''}`,
               chars: st.chars,
               elapsedMs: st.elapsedMs,
             });
@@ -2392,13 +2459,19 @@
       const compId = raw.id || mip4U.createUUID();
       const icon = QulasExt.normalizeSvgTo24(raw.icon || '').svg;
       const src = raw.savedConfig || raw;
-      const cleanPorts = (src.ports || []).map((p, i) => ({
-        x: Math.round(Number(p.x) || 0),
-        y: Math.round(Number(p.y) || 0),
-        type: p.type || 'in',
-        portId: p.portId || `port-${i}`,
-        className: p.className || (p.type === 'out' ? 'bg-emerald-500' : 'bg-sky-500'),
-      }));
+      const cleanPorts = (src.ports || []).map((p, i) => {
+        const rawLbl = typeof p.label === 'string' ? p.label.trim().toUpperCase() : '';
+        const normLbl = /^[A-Z][0-9]{1,2}$/.test(rawLbl) ? rawLbl : undefined;
+        return {
+          x: Math.round(Number(p.x) || 0),
+          y: Math.round(Number(p.y) || 0),
+          type: p.type || 'in',
+          portId: p.portId || `port-${i}`,
+          ...(normLbl ? { label: normLbl } : {}),
+          ...(typeof p.description === 'string' && p.description.trim() ? { description: p.description.trim() } : {}),
+          className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
+        };
+      });
       const scriptStr = {};
       if (src.script && typeof src.script === 'object') {
         Object.keys(src.script).forEach((k) => {
@@ -2442,7 +2515,7 @@
       return newComp;
     },
 
-    applyGeneratedFlow(data, language = 'id') {
+    applyGeneratedFlow(data, language = 'id', includeTour = true) {
       // 1. Register any custom components returned by AI
       if (Array.isArray(data.customComponents) && data.customComponents.length > 0) {
         data.customComponents.forEach((cc) => this.registerSerializedComponent(cc, 'AI Flow Components'));
@@ -2488,8 +2561,9 @@
       if (btn && mip4U.global.tabClick) mip4U.global.tabClick(null, btn);
 
       // Attach AI generated tour so user can play it immediately!
-      if (Array.isArray(data.tourSteps) && data.tourSteps.length > 0) {
-        const flowTour = {
+      let flowTour = null;
+      if (includeTour !== false && Array.isArray(data.tourSteps) && data.tourSteps.length > 0) {
+        flowTour = {
           title: data.title || 'Panduan Flow',
           language: language === 'id' ? 'id-ID' : 'en-US',
           description: data.description || '',
@@ -2504,6 +2578,7 @@
         newTab.tour = flowTour;
       }
       if (this.scheduleAutoSave) this.scheduleAutoSave();
+      return flowTour;
     },
 
     // --- OFFICIAL COMPONENT TOUR RECORDER & TTS PLAYER ---
@@ -3099,7 +3174,7 @@
       return doneData;
     },
 
-    async directCustomTextStream({ mode, prompt, language, palette, provider, components, preserveStructure }, opts = {}) {
+    async directCustomTextStream({ mode, prompt, language, palette, provider, components, preserveStructure, includeTour = true }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
@@ -3118,13 +3193,13 @@
       let userPrompt = prompt || '';
       if (mode === 'component') {
         systemInstruction = this.getComponentSystemInstruction();
-        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'component')}\nUser request: ${prompt}`;
       } else if (mode === 'update_component') {
         systemInstruction = this.getComponentUpdateSystemInstruction();
         userPrompt = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
-        systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
-        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+        systemInstruction = this.getFlowSystemInstruction();
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
       }
       if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung ${model}...` });
       const upstream = await fetch(fullUrl, {
@@ -3187,7 +3262,7 @@
       return JSON.parse(this.extractJsonLoose(fullText));
     },
 
-    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey, components, preserveStructure }, opts = {}) {
+    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey, components, preserveStructure, includeTour = true }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
@@ -3196,13 +3271,13 @@
       let userText = prompt || '';
       if (mode === 'component') {
         systemText = this.getComponentSystemInstruction();
-        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'component')}\nUser request: ${prompt}`;
       } else if (mode === 'update_component') {
         systemText = this.getComponentUpdateSystemInstruction();
         userText = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
-        systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
-        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+        systemText = this.getFlowSystemInstruction();
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
       }
       if (onStatus) onStatus({ stage: 'connect', message: `Menghubungi langsung Gemini (${targetModel})...` });
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {
@@ -3266,7 +3341,7 @@
       return data;
     },
 
-    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider, components, preserveStructure }) {
+    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider, components, preserveStructure, includeTour = true }) {
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
       const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
@@ -3287,13 +3362,13 @@
         userPrompt = 'Ping';
       } else if (mode === 'component') {
         systemInstruction = this.getComponentSystemInstruction();
-        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'component')}\nUser request: ${prompt}`;
       } else if (mode === 'update_component') {
         systemInstruction = this.getComponentUpdateSystemInstruction();
         userPrompt = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
-        systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
-        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+        systemInstruction = this.getFlowSystemInstruction();
+        userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
       } else if (mode === 'tour_script') {
         systemInstruction = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
@@ -3319,7 +3394,7 @@
       return JSON.parse(this.extractJsonLoose(typeof content === 'string' ? content : JSON.stringify(content)));
     },
 
-    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey, components, preserveStructure }) {
+    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey, components, preserveStructure, includeTour = true }) {
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
       const targetModel = /^gemini-[a-z0-9._-]+$/i.test(String(model || '').trim()) ? String(model).trim() : 'gemini-2.5-flash';
@@ -3330,13 +3405,13 @@
         userText = 'Ping';
       } else if (mode === 'component') {
         systemText = this.getComponentSystemInstruction();
-        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'component')}\nUser request: ${prompt}`;
       } else if (mode === 'update_component') {
         systemText = this.getComponentUpdateSystemInstruction();
         userText = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
-        systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
-        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
+        systemText = this.getFlowSystemInstruction();
+        userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}.${this.buildTourPromptAddendum(includeTour !== false, language, 'flow')}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
       } else if (mode === 'tour_script') {
         systemText = 'Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${componentName || ''}\nDescription: ${description || ''}\nSteps: ${JSON.stringify(steps || [])}`;
@@ -3357,6 +3432,72 @@
       return JSON.parse(this.extractJsonLoose(text));
     },
 
+    buildTourPromptAddendum(includeTour, language, kind) {
+      if (!includeTour) {
+        return kind === 'flow'
+          ? '\nAuto-Tour: disabled. You may return an empty "tourSteps": [].'
+          : '\nAuto-Tour: disabled. Omit the "tour" field.';
+      }
+      const langLabel = language === 'id' ? 'Indonesian' : 'English';
+      if (kind === 'component') {
+        return `\nAuto-Tour: ENABLED (language: ${langLabel}).
+You MUST also include a "tour" object on the primary component that clearly guides the user step-by-step:
+"tour": {
+  "title": "Short title",
+  "language": "${language === 'id' ? 'id-ID' : 'en-US'}",
+  "description": "What this guide teaches",
+  "steps": [
+    { "title": "Step title", "narration": "Clear 1-2 sentence explanation explicitly mentioning port badges like I1, O1, buttons, and the Settings modal if present.", "action": "spotlight" }
+  ]
+}
+Include 3-5 concise steps covering: (1) purpose of the component, (2) exact role of EVERY port badge (I1, I2, O1, O2, etc.), (3) how to click/trigger or open the Settings modal, and (4) expected output flow.`;
+      }
+      return `\nAuto-Tour: ENABLED (language: ${langLabel}).
+You MUST generate 3-6 rich, natural "tourSteps" explaining the flow end-to-end, referencing exact nodeIds AND port badge labels (e.g. "sambungkan O1 ke I1") so the user understands how data flows across every node and how to test/configure each component (including any settings modal).`;
+    },
+
+    getFlowSystemInstruction() {
+      return `You are an expert AQULAS Flow Studio automation architect.
+Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable AQULAS Flow!
+Return STRICT JSON only matching this schema:
+{
+  "title": "Short Flow Title",
+  "description": "Clear explanation of what this flow does",
+  "customComponents": [
+    {
+      "id": "custom-unique-id",
+      "name": "Custom Name",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\">...</svg>",
+      "template": "<div class=\\"w-44 rounded-2xl ...\\">...</div>",
+      "style": "",
+      "state": {},
+      "ports": [
+        { "x": -6, "y": 36, "type": "in", "portId": "port-in", "label": "I1", "description": "Incoming data", "className": "bg-orange-500" },
+        { "x": 170, "y": 36, "type": "out", "portId": "port-out", "label": "O1", "description": "Output data", "className": "bg-teal-500" }
+      ],
+      "script": {
+        "main": "function(data, scope, portId) { ... }"
+      }
+    }
+  ],
+  "nodes": [
+    { "id": "nd-1", "type": "exact-component-id-from-palette-or-customComponents", "position": { "x": 80, "y": 100 }, "state": {} }
+  ],
+  "connections": [
+    { "id": "conn-1", "source": { "nodeId": "nd-1", "portId": "port-0" }, "target": { "nodeId": "nd-2", "portId": "port-0" } }
+  ],
+  "tourSteps": [
+    { "title": "Langkah 1", "narration": "Penjelasan singkat menyebut label pin seperti O1 -> I1 dalam bahasa sesuai permintaan pengguna", "nodeId": "nd-1" }
+  ]
+}
+Rules:
+- Reuse existing palette components whenever possible (use their EXACT id and EXACT portIds/types).
+- For any new customComponents: use flexible modern Tailwind (no rigid Bootstrap boxes), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and use mip4U.global.openNodeModal(...) when a component needs settings without cluttering its card.
+- Inside custom script methods always use this.id / this.state / this.element (never this.closest('.cmp-ctr').id).
+- Only connect an 'out' port to an 'in' port! Lay out nodes left to right with ~260px horizontal spacing and ~150px vertical spacing starting at x=80, y=100.
+- Generate helpful tourSteps referencing node roles AND port badge labels (I1, O1, etc.) in the same language as the user's prompt.`;
+    },
+
     getComponentSystemInstruction() {
       return `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
 YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, interactive, clickable Component Objects and an EXAMPLE usage flow.
@@ -3371,67 +3512,78 @@ Schema:
   "components": [
     {
       "name": "ComponentName",
-      "description": "Concise description",
+      "description": "Concise functional description",
       "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
       "style": "",
-      "state": { "count": 0 },
+      "state": { "value": 0 },
       "ports": [
-        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
-        { "x": 170, "y": 48, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "label": "I1", "description": "Incoming data", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "label": "O1", "description": "Processed output", "className": "bg-teal-500" }
       ],
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
+      "template": "<div class=\\"w-44 ...\\">...</div>",
       "script": {
         "main": "function(data, scope, portId) { ... }",
-        "onAction": "function(el) { ... }"
+        "openSettings": "function(el) { ... }"
+      },
+      "tour": {
+        "title": "Panduan Singkat",
+        "language": "id-ID",
+        "description": "Menjelaskan fungsi komponen dan pin",
+        "steps": [
+          { "title": "Kenalan", "narration": "...", "action": "spotlight" }
+        ]
       }
     }
   ],
   "example": {
     "title": "Example Usage",
-    "description": "Demonstrates the component logic",
+    "description": "Demonstrates the component logic clearly",
     "flow": [],
     "connections": []
   }
 }
 
-### 2. ARCHITECTURE RULES
-- UI: Use clean Tailwind CSS inside template with light/dark contrast. Keep cards compact and interactive. Icon must be a valid 24x24 SVG.
-- SMART PINS: Include only the pins the component truly needs. Standard interactive/processing components MUST have at least 1 'in' AND 1 'out' pin. Pure trigger/source components may have only 'out'; pure display/sink components may have only 'in'. Never return 0 ports.
-- PIN POSITIONING: Input x: -6 (bg-orange-500). Output x matches card right edge (w-40->154, w-44->170, w-48->186, w-52->202, w-56->218) with bg-teal-500. Space y by at least 26px (e.g. 48, 76, 104).
+### 2. ARCHITECTURE RULES (CRITICAL)
+- FLEXIBLE, MODERN TAILWIND CSS (NOT RIGID BOOTSTRAP): Express domain-matched Tailwind styling inside template — do NOT force every component into the exact same stiff indigo header rectangle! Trigger/Button: sleek pill/gradient capsule. Sensor/Display: clean glass/telemetry with tabular-nums. Processor/Filter: airy modern card with subtle border/ring and status chip. Support light & dark modes harmoniously (bg-white/95 dark:bg-slate-900/95, border-slate-200/80 dark:border-slate-700/80).
+- SIMPLE CANVAS CARD + SETTINGS MODAL: Keep cards compact & clean. When a component has multiple parameters/rules/URLs/templates, add a sleek ⚙ button calling mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' }) and close via mip4U.global.closeNodeModal(). Escape dynamic values placed inside modal HTML.
+- SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed — NEVER dummy ports! Pure trigger/source/button/test -> ONLY 'out' port(s). Pure display/sink/debug/LED -> ONLY 'in' port(s). Middle processor/router/filter -> BOTH 'in' and 'out' matched to actual branches (e.g. If/Else = 1 in + 2 out). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
+- PORT POSITIONING: Input x: -6 (bg-orange-500). Output x matches card right edge (w-36->138, w-40->154, w-44->170, w-48->186, w-52->202, w-56->218) with bg-teal-500 / bg-emerald-500 / bg-rose-500. Space y by at least 28px so badges never overlap.
 - CLICKABLE EVENTS: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput).
-- SCRIPT & LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) (and inside inline handlers use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id or unguarded el.closest('.cmp-ctr').id inside script methods, and never replace ancestor innerHTML before reading el). Do NOT both return a value from main AND call executeFlow.
+- SMART, DEFENSIVE SCRIPT LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Handle null/undefined/invalid edge cases cleanly. Inside custom methods use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id or unguarded el.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main (no double-firing). Pure sink components (0 out ports) update DOM/state without calling executeFlow.
 
-### 3. GOLDEN EXAMPLE
+### 3. GOLDEN EXAMPLE (clean card + modal settings + smart ports + labels)
 {
   "components": [
     {
-      "name": "SmartCounter",
-      "description": "Interactive counter with +1, Reset button, incoming pulse input, and live output",
-      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><rect x=\\"3\\" y=\\"4\\" width=\\"18\\" height=\\"16\\" rx=\\"2\\"/><path d=\\"M8 12h4\\"/><path d=\\"M10 10v4\\"/><path d=\\"M16 10v4\\"/></svg>",
+      "name": "ThresholdFilter",
+      "description": "Passes incoming numbers to O1 when above threshold or O2 otherwise; threshold is configured cleanly via modal",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><path d=\\"M22 3H2l8 9.46V19l4 2v-8.54L22 3z\\"/></svg>",
       "style": "",
-      "state": { "count": 0, "step": 1 },
+      "state": { "threshold": 50, "last": null, "passed": null },
       "ports": [
-        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
-        { "x": -6, "y": 76, "type": "in", "portId": "port-reset", "className": "bg-rose-500" },
-        { "x": 170, "y": 60, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "label": "I1", "description": "Angka masukan", "className": "bg-orange-500" },
+        { "x": 170, "y": 32, "type": "out", "portId": "port-pass", "label": "O1", "description": "Lolos (>= batas)", "className": "bg-emerald-500" },
+        { "x": 170, "y": 64, "type": "out", "portId": "port-block", "label": "O2", "description": "Di bawah batas", "className": "bg-rose-500" }
       ],
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm flex flex-col overflow-hidden\\"><div class=\\"bg-indigo-600 text-white text-[11px] font-bold px-3 py-1.5 flex items-center justify-between\\"><span>Smart Counter</span><span class=\\"opacity-80 text-[10px]\\">+1</span></div><div class=\\"p-3 flex items-center justify-between gap-2\\"><span id=\\"display\\" class=\\"text-2xl font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums\\">0</span><div class=\\"flex items-center gap-1\\"><button type=\\"button\\" class=\\"px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].increment(this)\\">+</button><button type=\\"button\\" class=\\"px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].reset(this)\\">R</button></div></div></div>",
+      "template": "<div class=\\"w-44 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-md p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><div class=\\"flex items-center gap-1.5 min-w-0\\"><span class=\\"w-2 h-2 rounded-full bg-emerald-500 shrink-0\\"></span><span class=\\"text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate\\">Threshold</span></div><button type=\\"button\\" title=\\"Pengaturan\\" class=\\"w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].openSettings(this)\\">&#9881;</button></div><div class=\\"flex items-baseline justify-between rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2\\"><span id=\\"limit-lbl\\" class=\\"text-[11px] font-semibold text-slate-500 dark:text-slate-400\\">&ge; 50</span><span id=\\"last-val\\" class=\\"text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums\\">&mdash;</span></div></div>",
       "script": {
-        "main": "function(data, scope, portId) { if (portId === 'port-reset') { scope.state.count = 0; } else if (data !== undefined && data !== null) { const inc = typeof data === 'number' ? data : Number(scope.state.step || 1); scope.state.count = (Number(scope.state.count) || 0) + (Number.isFinite(inc) ? inc : 1); } const disp = scope.element && scope.element.querySelector('#display'); if (disp) disp.innerText = scope.state.count; mip4U.global.executeFlow(scope.id, 'port-out', scope.state.count); }",
-        "increment": "function(el) { this.state.count = (Number(this.state.count) || 0) + (Number(this.state.step) || 1); const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = this.state.count; mip4U.global.executeFlow(this.id, 'port-out', this.state.count); }",
-        "reset": "function(el) { this.state.count = 0; const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = 0; mip4U.global.executeFlow(this.id, 'port-out', 0); }"
+        "main": "function(data, scope, portId) { const num = Number(data); if (!Number.isFinite(num)) return; const limit = Number(scope.state.threshold) || 0; const ok = num >= limit; scope.state.last = num; scope.state.passed = ok; const valEl = scope.element && scope.element.querySelector('#last-val'); if (valEl) { valEl.innerText = num; valEl.className = 'text-base font-mono font-bold tabular-nums ' + (ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'); } mip4U.global.executeFlow(scope.id, ok ? 'port-pass' : 'port-block', num); }",
+        "openSettings": "function(el) { const id = this.id; const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global[\\u0027' + id + '\\u0027].saveSettings(this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
+        "saveSettings": "function(el) { const inp = document.getElementById('qs-thr-inp'); const val = inp ? Number(inp.value) : 0; this.state.threshold = Number.isFinite(val) ? val : 0; const lbl = this.element && this.element.querySelector('#limit-lbl'); if (lbl) lbl.innerText = '>= ' + this.state.threshold; mip4U.global.closeNodeModal(); }"
       }
     }
   ],
   "example": {
-    "title": "Smart Counter Demo",
-    "description": "Counts incoming pulses or direct button clicks and emits the total",
+    "title": "Threshold Filter Demo",
+    "description": "Sorts incoming values to O1 (>= 50) or O2 (< 50)",
     "flow": [
-      { "id": "ctr-1", "type": "SmartCounter", "position": { "x": 160, "y": 100 }, "state": { "count": 0, "step": 1 } },
-      { "id": "dbg-1", "type": "debug-component", "position": { "x": 420, "y": 100 }, "state": {} }
+      { "id": "btn-1", "type": "button-component", "position": { "x": 60, "y": 110 }, "state": {} },
+      { "id": "flt-1", "type": "ThresholdFilter", "position": { "x": 280, "y": 90 }, "state": { "threshold": 50 } },
+      { "id": "dbg-1", "type": "debug-component", "position": { "x": 540, "y": 70 }, "state": {} }
     ],
     "connections": [
-      { "source": { "nodeId": "ctr-1", "portId": "port-out" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
+      { "source": { "nodeId": "btn-1", "portId": "port-0" }, "target": { "nodeId": "flt-1", "portId": "port-in" } },
+      { "source": { "nodeId": "flt-1", "portId": "port-pass" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
     ]
   }
 }`;
