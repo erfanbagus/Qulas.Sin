@@ -521,3 +521,80 @@ Rules:
 - Lay out nodes neatly from left to right with ~260px horizontal spacing and ~150px vertical spacing so wires are crisp and non-overlapping.
 - Start x at 80 and y at 100.
 - Generate helpful tourSteps explaining how the flow works in the same language as the user's prompt.`;
+
+export const COMPONENT_UPDATE_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according to the user's instructions and return STRICT JSON ONLY.
+
+### 1. OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON starting with { and ending with }.
+- Do NOT use Markdown code fences.
+- Do NOT add explanations outside JSON.
+- Every script handler MUST be a valid JavaScript function string ("function(data, scope, portId) { ... }").
+
+Schema:
+{
+  "components": [
+    {
+      "targetKey": "EXACT targetKey copied from the input component",
+      "id": "EXACT id copied from input if provided",
+      "name": "ComponentName",
+      "description": "Concise functional description",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
+      "style": "",
+      "state": {},
+      "ports": [
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 ...\\">...</div>",
+      "script": {
+        "main": "function(data, scope, portId) { ... }"
+      }
+    }
+  ],
+  "summary": "Brief summary of changes applied"
+}
+
+### 2. UPDATE RULES (CRITICAL)
+- Return ALL provided components updated in place — keep the EXACT same count and copy each component's \`targetKey\` (and \`id\`) verbatim.
+- Preserve existing functionality, fields, and working handlers that the user did NOT ask to remove or change.
+- If the user asks to preserve structure, keep existing \`name\`, \`portId\` values, and port \`type\`s unchanged unless explicitly instructed otherwise.
+- Keep AQULAS rules strictly:
+  - Valid 24x24 Lucide-style SVG \`icon\`.
+  - Clean Tailwind CSS with light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
+  - Input ports at \`x: -6\`; output ports matching card width (\`w-40\`→154, \`w-44\`→170, \`w-48\`→186, \`w-52\`→202, \`w-56\`→218); vertical spacing ≥ 26px.
+  - Inline HTML events only: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)"\`. Never use \`addEventListener\` or \`<script>\` tags inside \`template\`.
+  - \`script.main(data, scope, portId)\` is mandatory. Push outputs with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and do NOT double-fire by also returning the value.`;
+
+export function buildComponentUpdateUserPrompt(opts: {
+  prompt: string;
+  language: string;
+  components: any[];
+  preserveStructure?: boolean;
+}): string {
+  const safeList = (Array.isArray(opts.components) ? opts.components : []).slice(0, 20).map((c: any, idx: number) => ({
+    targetKey: String(c?.targetKey || c?.id || `item-${idx}`),
+    ...(c?.id ? { id: String(c.id) } : {}),
+    name: String(c?.name || `Component ${idx + 1}`),
+    description: String(c?.description || ''),
+    icon: String(c?.icon || ''),
+    style: String(c?.style || ''),
+    state: c?.state && typeof c.state === 'object' ? c.state : {},
+    ports: Array.isArray(c?.ports) ? c.ports : [],
+    template: String(c?.template || ''),
+    script: c?.script && typeof c.script === 'object' ? c.script : { main: 'function(data, scope, portId) { return data; }' },
+  }));
+  const langLabel = opts.language === 'id' ? 'Indonesian' : 'English';
+  const structureNote = opts.preserveStructure !== false
+    ? 'Preserve existing component names, portId values, and port types unless the user explicitly asks to rename or alter them.'
+    : 'You may rename components or adjust ports as needed to fulfill the request.';
+  return `Preferred language for names/descriptions/summary: ${langLabel}.
+Structure rule: ${structureNote}
+Total components to update: ${safeList.length}
+
+Existing component(s) JSON:
+${JSON.stringify(safeList, null, 2)}
+
+User update instruction:
+${opts.prompt}`;
+}

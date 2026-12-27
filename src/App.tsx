@@ -6,8 +6,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import {
+  loadUserAIPromptLogs,
   loadUserAISettings,
   loadUserWorkspace,
+  saveUserAIPromptLogs,
   saveUserAISettings,
   saveUserWorkspace,
   syncUserProfile,
@@ -111,6 +113,29 @@ export default function App() {
     [postToQulas]
   );
 
+  const syncAILogsForState = useCallback(
+    async (profile: UserProfile | null) => {
+      if (!qulasReadyRef.current) return;
+      if (!profile) {
+        postToQulas({ type: 'QULAS_SET_AI_LOGS', uid: null, entries: null, updatedAt: 0 });
+        return;
+      }
+      try {
+        const cloudLogs = await loadUserAIPromptLogs(profile.uid);
+        if (userRef.current?.uid !== profile.uid) return;
+        postToQulas({
+          type: 'QULAS_SET_AI_LOGS',
+          uid: profile.uid,
+          entries: cloudLogs ? cloudLogs.entries : null,
+          updatedAt: cloudLogs ? cloudLogs.updatedAt : 0,
+        });
+      } catch (err) {
+        console.error('Failed to load AI prompt logs:', err);
+      }
+    },
+    [postToQulas]
+  );
+
   const loadWorkspaceForState = useCallback(
     async (profile: UserProfile | null, showToast = false) => {
       if (!qulasReadyRef.current) return;
@@ -200,17 +225,19 @@ export default function App() {
         postToQulas({ type: 'QULAS_SET_USER', user: profile });
         void loadWorkspaceForState(profile, false);
         void syncAISettingsForState(profile);
+        void syncAILogsForState(profile);
       } else {
         userRef.current = null;
         setUser(null);
         postToQulas({ type: 'QULAS_SET_USER', user: null });
         void loadWorkspaceForState(null, false);
         void syncAISettingsForState(null);
+        void syncAILogsForState(null);
       }
       setAuthReady(true);
     });
     return unsub;
-  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState]);
+  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState, syncAILogsForState]);
 
   // Listen to messages from Qulas iframe
   useEffect(() => {
@@ -224,6 +251,7 @@ export default function App() {
         postToQulas({ type: 'QULAS_SET_USER', user: userRef.current });
         void loadWorkspaceForState(userRef.current, false);
         void syncAISettingsForState(userRef.current);
+        void syncAILogsForState(userRef.current);
         postToQulas({
           type: 'QULAS_PWA_STATE',
           state: {
@@ -232,6 +260,17 @@ export default function App() {
             isStandalone: pwa.isStandalone,
           },
         });
+      } else if (msg.type === 'QULAS_REQUEST_AI_LOGS') {
+        void syncAILogsForState(userRef.current);
+      } else if (msg.type === 'QULAS_SAVE_AI_LOGS' && Array.isArray(msg.entries)) {
+        const activeUser = userRef.current;
+        if (activeUser && (!msg.uid || msg.uid === activeUser.uid)) {
+          try {
+            await saveUserAIPromptLogs(activeUser.uid, msg.entries, msg.updatedAt || Date.now());
+          } catch (err) {
+            console.error('Failed to save AI prompt logs to cloud:', err);
+          }
+        }
       } else if (msg.type === 'QULAS_TRIGGER_PWA_INSTALL') {
         const res = await pwa.install();
         if (res === 'ios' || res === 'unavailable') {
@@ -320,7 +359,7 @@ export default function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState, pwa]);
+  }, [postToQulas, loadWorkspaceForState, syncAISettingsForState, syncAILogsForState, pwa]);
 
   const requestExportSnapshot = useCallback((): Promise<QulasExportSnapshot> => {
     return new Promise((resolve, reject) => {

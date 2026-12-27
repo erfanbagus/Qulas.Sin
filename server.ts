@@ -4,7 +4,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTextStream, proxyCustomTts } from './cloudflare/customProvider.ts';
 import {
+  buildComponentUpdateUserPrompt,
   COMPONENT_SYSTEM_INSTRUCTION,
+  COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
   formatSseEvent,
@@ -84,7 +86,20 @@ async function startServer() {
         return res.json({ ok: true, model, sample: JSON.stringify(parsed).slice(0, 120) });
       }
 
-      const inputPrompt = `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+      const isUpdate = mode === 'update_component';
+      if (isUpdate && (!Array.isArray(req.body?.components) || req.body.components.length === 0)) {
+        return res.status(400).json({ error: 'Tidak ada komponen yang dipilih untuk diperbarui.' });
+      }
+
+      const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+      const inputPrompt = isUpdate
+        ? buildComponentUpdateUserPrompt({
+            prompt,
+            language,
+            components: req.body.components,
+            preserveStructure: req.body?.preserveStructure !== false,
+          })
+        : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
 
       if (wantsStream) {
         await streamExpressSse(req, res, async (emit) => {
@@ -92,7 +107,7 @@ async function startServer() {
             apiKey,
             {
               model,
-              systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+              systemInstruction,
               input: inputPrompt,
               thinkingLevel: 'low',
             },
@@ -110,7 +125,7 @@ async function startServer() {
 
       const parsed = await runGeminiJsonInteraction(apiKey, {
         model,
-        systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+        systemInstruction,
         input: inputPrompt,
         thinkingLevel: 'low',
       });
@@ -276,6 +291,17 @@ async function startServer() {
       if (mode === 'test') {
         systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
         userPrompt = 'Ping';
+      } else if (mode === 'update_component') {
+        if (!Array.isArray(req.body?.components) || req.body.components.length === 0) {
+          return res.status(400).json({ error: 'Tidak ada komponen yang dipilih untuk diperbarui.' });
+        }
+        systemInstruction = COMPONENT_UPDATE_SYSTEM_INSTRUCTION;
+        userPrompt = buildComponentUpdateUserPrompt({
+          prompt,
+          language,
+          components: req.body.components,
+          preserveStructure: req.body?.preserveStructure !== false,
+        });
       } else if (mode === 'flow') {
         const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 80) : [];
         const paletteSummary = palette.map((c: any) => ({

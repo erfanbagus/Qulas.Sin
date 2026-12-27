@@ -15,10 +15,18 @@
     activeUser: null,
     stagingIndex: -1,
     stagingViewMode: 'edit', // 'edit' | 'view'
-    stagingStatus: {}, // idx -> 'pending' | 'edited' | 'saved'
+    stagingStatus: {}, // qsKey -> 'pending' | 'edited' | 'ai_updated' | 'saved'
+    stagingSelected: [], // array of qsKey strings
+    aiUpdateContext: null, // { scope: 'single'|'selected'|'all'|'editor', targetKeys: [], singleKey: null, preserveStructure: true }
     stateEditorMode: 'visual', // 'visual' | 'raw'
     portSnapGrid: true,
-    aiMode: 'component', // 'component' | 'flow'
+    aiMode: 'component', // 'component' | 'flow' | 'update'
+    AI_LOG_RETENTION_MS: 3 * 24 * 60 * 60 * 1000,
+    AI_LOG_MAX_ENTRIES: 200,
+    _aiLogPruneTimer: null,
+    _aiLogModalFilter: 'all',
+    _aiLogModalQuery: '',
+    _aiLogClearConfirm: false,
     lastPngDataUrl: null,
     lastPngMode: 'trace', // 'trace' | 'embed'
     lastPngThreshold: 140,
@@ -934,46 +942,314 @@
         };
       };
 
+      const ensureStagingKey = (rawComp) => {
+        if (!rawComp || typeof rawComp !== 'object') return '';
+        if (!rawComp._qsKey) {
+          rawComp._qsKey = `stg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        }
+        if (!rawComp._rev) rawComp._rev = 1;
+        return rawComp._qsKey;
+      };
+      QulasExt.ensureStagingKey = ensureStagingKey;
+      QulasExt.serializeStagingComponent = serializeRawComp;
+
+      const syncSelectedKeys = () => {
+        const validSet = new Set(state.stagingList.map((c) => ensureStagingKey(c)));
+        QulasExt.stagingSelected = (Array.isArray(QulasExt.stagingSelected) ? QulasExt.stagingSelected : []).filter((k) => validSet.has(k));
+        return QulasExt.stagingSelected;
+      };
+      QulasExt.getSelectedStagingKeys = () => syncSelectedKeys();
+
+      QulasExt.toggleStagingSelection = (key, checked) => {
+        const cur = new Set(syncSelectedKeys());
+        if (checked) cur.add(key);
+        else cur.delete(key);
+        QulasExt.stagingSelected = Array.from(cur);
+        mip.global.renderStagingList();
+      };
+
+      QulasExt.toggleSelectAllStaging = (checked) => {
+        if (checked) {
+          QulasExt.stagingSelected = state.stagingList.map((c) => ensureStagingKey(c));
+        } else {
+          QulasExt.stagingSelected = [];
+        }
+        mip.global.renderStagingList();
+      };
+
+      QulasExt.deleteSelectedStaging = () => {
+        const sel = new Set(syncSelectedKeys());
+        if (sel.size === 0) return;
+        const activeKey = QulasExt.stagingIndex >= 0 ? state.stagingList[QulasExt.stagingIndex]?._qsKey : null;
+        state.stagingList = state.stagingList.filter((c) => !sel.has(ensureStagingKey(c)));
+        sel.forEach((k) => { delete QulasExt.stagingStatus[k]; });
+        QulasExt.stagingSelected = [];
+        if (activeKey && sel.has(activeKey)) {
+          QulasExt.stagingIndex = -1;
+          QulasExt.renderStagingNavigator();
+        } else if (activeKey) {
+          QulasExt.stagingIndex = state.stagingList.findIndex((c) => c._qsKey === activeKey);
+          QulasExt.renderStagingNavigator();
+        }
+        mip.global.renderStagingList();
+        QulasExt.toast(`${sel.size} komponen dihapus dari Generated List.`, 'info');
+      };
+
+      QulasExt.syncActiveEditorIntoStaging = (silent = true) => {
+        const idx = QulasExt.stagingIndex;
+        if (idx < 0 || !state.stagingList[idx]) return false;
+        const editorModal = document.getElementById('component-editor-modal');
+        if (!editorModal || editorModal.classList.contains('hidden')) return false;
+        if (state.monacoInstance && state.currentTab === 'editor') {
+          const val = state.monacoInstance.getValue();
+          if (state.editorLanguage === 'html') state.data.template = val;
+          if (state.editorLanguage === 'css') state.data.style = val;
+          if (state.editorLanguage === 'javascript') state.data.script[state.activeScript] = val;
+        }
+        if (state.currentTab === 'state') mip.global.syncStateToData();
+        let parsedState = {};
+        try {
+          parsedState = JSON.parse(state.data.initialState || '{}');
+        } catch (e) {
+          if (!silent) QulasExt.toast('JSON di tab State belum valid.', 'error');
+          return false;
+        }
+        const prev = state.stagingList[idx];
+        const key = ensureStagingKey(prev);
+        const normIcon = QulasExt.normalizeSvgTo24(document.getElementById('ce-inp-icon')?.value || state.data.icon || '').svg;
+        state.stagingList[idx] = {
+          ...prev,
+          _qsKey: key,
+          _rev: prev._rev || 1,
+          id: state.data.id || prev.id,
+          name: document.getElementById('ce-inp-name')?.value || prev.name || 'AI Component',
+          description: prev.description || '',
+          icon: normIcon,
+          template: state.data.template,
+          style: state.data.style,
+          ports: JSON.parse(JSON.stringify(state.data.ports || [])),
+          state: parsedState,
+          script: JSON.parse(JSON.stringify(state.data.script || {})),
+          tour: JSON.parse(JSON.stringify(QulasExt.tour.currentDraft || prev.tour || null)),
+        };
+        return true;
+      };
+
+      QulasExt.syncActiveEditorToLiveState = (silent = true) => {
+        if (state.monacoInstance && state.currentTab === 'editor') {
+          const val = state.monacoInstance.getValue();
+          if (state.editorLanguage === 'html') state.data.template = val;
+          if (state.editorLanguage === 'css') state.data.style = val;
+          if (state.editorLanguage === 'javascript') state.data.script[state.activeScript] = val;
+        }
+        if (state.currentTab === 'state') mip.global.syncStateToData();
+        let parsedState = {};
+        try {
+          parsedState = JSON.parse(state.data.initialState || '{}');
+        } catch (e) {
+          if (!silent) QulasExt.toast('JSON di tab State belum valid.', 'error');
+          return null;
+        }
+        const normIcon = QulasExt.normalizeSvgTo24(document.getElementById('ce-inp-icon')?.value || state.data.icon || '').svg;
+        return {
+          id: state.data.id,
+          name: document.getElementById('ce-inp-name')?.value || state.data.name || 'Component',
+          description: state.data.description || '',
+          icon: normIcon,
+          template: state.data.template,
+          style: state.data.style,
+          ports: JSON.parse(JSON.stringify(state.data.ports || [])),
+          state: parsedState,
+          script: JSON.parse(JSON.stringify(state.data.script || { main: 'function(data, scope, portId) { return data; }' })),
+          tour: JSON.parse(JSON.stringify(QulasExt.tour.currentDraft || state.data.tour || null)),
+        };
+      };
+
+      QulasExt.applyUpdatedComponentToEditor = (updated) => {
+        if (!updated) return;
+        const normIcon = QulasExt.normalizeSvgTo24(updated.icon || state.data.icon || '').svg;
+        const cleanPorts = (Array.isArray(updated.ports) ? updated.ports : []).map((p, i) => ({
+          ...p,
+          x: Math.round(Number(p.x) || 0),
+          y: Math.round(Number(p.y) || 0),
+          type: p.type || 'in',
+          portId: p.portId || `port-${i}`,
+          className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
+        }));
+        const cleanScript = {};
+        if (updated.script && typeof updated.script === 'object') {
+          Object.keys(updated.script).forEach((k) => {
+            cleanScript[k] = typeof updated.script[k] === 'function' ? updated.script[k].toString() : String(updated.script[k]);
+          });
+        }
+        if (!cleanScript.main) cleanScript.main = 'function(data, scope, portId) { return data; }';
+
+        state.data.name = updated.name || state.data.name;
+        state.data.description = updated.description ?? state.data.description ?? '';
+        state.data.icon = normIcon;
+        state.data.template = updated.template || state.data.template;
+        state.data.style = updated.style ?? state.data.style ?? '';
+        state.data.ports = cleanPorts;
+        state.data.initialState = JSON.stringify(updated.state && typeof updated.state === 'object' ? updated.state : {}, null, 2);
+        state.data.script = cleanScript;
+        if (updated.tour) state.data.tour = updated.tour;
+
+        const nameEl = document.getElementById('ce-inp-name');
+        const iconEl = document.getElementById('ce-inp-icon');
+        if (nameEl) nameEl.value = state.data.name;
+        if (iconEl) iconEl.value = state.data.icon;
+
+        if (mip.global.syncDataToState) mip.global.syncDataToState();
+        if (mip.global.renderStateList) mip.global.renderStateList();
+        if (mip.global.renderPortsEditor) mip.global.renderPortsEditor();
+        if (mip.global.renderScriptSelect) mip.global.renderScriptSelect();
+        if (QulasExt.updateIconPreview) QulasExt.updateIconPreview();
+        if (state.data.tour && QulasExt.loadTourDraftIntoEditor) QulasExt.loadTourDraftIntoEditor(state.data.tour);
+
+        if (state.monacoInstance) {
+          if (state.editorLanguage === 'html') {
+            state.monacoInstance.setValue(state.data.template || '');
+          } else if (state.editorLanguage === 'css') {
+            state.monacoInstance.setValue(state.data.style || '');
+          } else if (state.editorLanguage === 'javascript') {
+            const activeKey = state.data.script[state.activeScript] ? state.activeScript : 'main';
+            state.activeScript = activeKey;
+            state.monacoInstance.setValue(state.data.script[activeKey] || '');
+          }
+        }
+      };
+
+      mip.global.deleteFromStaging = (index) => {
+        const target = state.stagingList[index];
+        if (!target) return;
+        const key = ensureStagingKey(target);
+        const activeKey = QulasExt.stagingIndex >= 0 ? state.stagingList[QulasExt.stagingIndex]?._qsKey : null;
+        state.stagingList.splice(index, 1);
+        delete QulasExt.stagingStatus[key];
+        QulasExt.stagingSelected = syncSelectedKeys().filter((k) => k !== key);
+        if (activeKey === key) {
+          QulasExt.stagingIndex = -1;
+          QulasExt.renderStagingNavigator();
+        } else if (activeKey) {
+          QulasExt.stagingIndex = state.stagingList.findIndex((c) => c._qsKey === activeKey);
+          QulasExt.renderStagingNavigator();
+        }
+        mip.global.renderStagingList();
+      };
+
+      mip.global.clearStagingList = () => {
+        if (state.stagingList.length === 0) return;
+        state.stagingList = [];
+        QulasExt.stagingSelected = [];
+        QulasExt.stagingStatus = {};
+        QulasExt.stagingIndex = -1;
+        QulasExt.renderStagingNavigator();
+        mip.global.renderStagingList();
+        QulasExt.toast('Generated List dibersihkan.', 'info');
+      };
+
       mip.global.renderStagingList = () => {
         const container = document.getElementById('staging-list-content');
         const countEl = document.getElementById('staging-count-badge');
         const btnSaveAll = document.getElementById('btn-staging-save-all');
+        const selectBar = document.getElementById('staging-select-bar');
+        const aiActions = document.getElementById('staging-ai-actions');
         if (!container) return;
+
+        const selectedKeys = syncSelectedKeys();
+        const selectedSet = new Set(selectedKeys);
+        const total = state.stagingList.length;
 
         container.innerHTML = '';
         if (countEl) {
-          countEl.innerText = state.stagingList.length;
-          countEl.style.display = state.stagingList.length > 0 ? 'flex' : 'none';
+          countEl.innerText = total;
+          countEl.style.display = total > 0 ? 'flex' : 'none';
         }
         if (btnSaveAll) {
-          btnSaveAll.classList.toggle('hidden', state.stagingList.length === 0);
+          btnSaveAll.classList.toggle('hidden', total === 0);
         }
-        if (state.stagingList.length === 0) {
-          container.innerHTML = `<div class="text-center text-slate-400 text-sm py-16 px-4">Daftar kosong.<br>Gunakan <strong>AI Studio</strong> untuk membuat komponen atau flow.</div>`;
+        if (selectBar) {
+          if (total === 0) {
+            selectBar.className = 'hidden';
+            selectBar.innerHTML = '';
+          } else {
+            const allChecked = selectedSet.size === total;
+            selectBar.className = 'qs-staging-select-bar';
+            selectBar.innerHTML = `
+              <label>
+                <input type="checkbox" id="qs-staging-select-all" class="rounded accent-indigo-600" ${allChecked ? 'checked' : ''} onchange="QulasExt.toggleSelectAllStaging(this.checked)" />
+                <span class="tabular-nums">Pilih semua (${selectedSet.size}/${total})</span>
+              </label>
+              ${selectedSet.size > 0
+                ? `<button type="button" onclick="QulasExt.deleteSelectedStaging()" class="text-[11px] font-semibold text-rose-500 hover:underline">Hapus (${selectedSet.size})</button>`
+                : `<span class="text-[10.5px] text-slate-400">Centang untuk multi-update</span>`}
+            `;
+            const chkAll = selectBar.querySelector('#qs-staging-select-all');
+            if (chkAll && selectedSet.size > 0 && selectedSet.size < total) {
+              chkAll.indeterminate = true;
+            }
+          }
+        }
+        if (aiActions) {
+          if (total === 0) {
+            aiActions.className = 'hidden';
+            aiActions.innerHTML = '';
+          } else {
+            aiActions.className = 'qs-staging-ai-actions';
+            aiActions.innerHTML = `
+              <button type="button" onclick="QulasExt.openAIUpdateForStaging('selected')" ${selectedSet.size === 0 ? 'disabled' : ''} class="qs-staging-btn-ai">Update Terpilih (${selectedSet.size})</button>
+              <button type="button" onclick="QulasExt.openAIUpdateForStaging('all')" class="qs-staging-btn-ai">Update Semua (${total})</button>
+            `;
+          }
+        }
+
+        if (total === 0) {
+          container.innerHTML = `<div class="text-center text-slate-400 text-sm py-16 px-4">Daftar kosong.<br>Gunakan <strong>AI Studio</strong> untuk membuat atau memperbarui komponen.</div>`;
           return;
         }
 
         state.stagingList.forEach((rawComp, index) => {
+          const key = ensureStagingKey(rawComp);
           const parsed = serializeRawComp(rawComp);
-          const status = QulasExt.stagingStatus[index] || 'pending';
-          const statusLabel = status === 'saved' ? 'Tersimpan' : status === 'edited' ? 'Diedit' : 'Baru';
-          const statusColor = status === 'saved' ? 'text-emerald-600' : status === 'edited' ? 'text-sky-600' : 'text-amber-600';
+          const rev = Number(rawComp._rev) || 1;
+          const status = QulasExt.stagingStatus[key] || QulasExt.stagingStatus[index] || 'pending';
+          const statusLabel = status === 'saved'
+            ? 'Tersimpan'
+            : status === 'ai_updated'
+              ? 'AI Updated'
+              : status === 'edited'
+                ? 'Diedit'
+                : 'Baru';
+          const statusColor = status === 'saved'
+            ? 'text-emerald-600'
+            : status === 'ai_updated'
+              ? 'text-indigo-600 dark:text-indigo-400'
+              : status === 'edited'
+                ? 'text-sky-600'
+                : 'text-amber-600';
+          const isChecked = selectedSet.has(key);
+          const isActive = QulasExt.stagingIndex === index;
 
           const el = document.createElement('div');
-          el.className = `p-3 border rounded-xl mb-2.5 transition ${QulasExt.stagingIndex === index ? 'border-sky-500 bg-sky-50/40 dark:bg-sky-950/30' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'}`;
+          el.className = `qs-staging-card ${isChecked ? 'is-selected' : ''} ${isActive ? 'is-active' : ''}`;
           el.innerHTML = `
-            <div class="flex items-start gap-3">
+            <div class="flex items-start gap-2.5">
+              <input type="checkbox" class="mt-2 rounded accent-indigo-600 cursor-pointer shrink-0" ${isChecked ? 'checked' : ''} onchange="QulasExt.toggleStagingSelection('${QulasExt.escapeHtml(key)}', this.checked)" title="Pilih untuk Update AI" />
               <div class="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-200">${parsed.icon}</div>
               <div class="flex-1 min-w-0">
-                <div class="font-semibold text-sm truncate">${QulasExt.escapeHtml(parsed.name)}</div>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <div class="font-semibold text-sm truncate">${QulasExt.escapeHtml(parsed.name)}</div>
+                  ${rev > 1 ? `<span class="qs-rev-badge">v${rev}</span>` : ''}
+                </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${parsed.ports.length} port · ${Object.keys(parsed.state).length} state · <span class="${statusColor} font-semibold">${statusLabel}</span></div>
               </div>
-              <button onclick="mip4U.global.deleteFromStaging(${index})" class="text-slate-400 hover:text-red-500 p-1 text-xs" title="Hapus">✕</button>
+              <button type="button" onclick="mip4U.global.deleteFromStaging(${index})" class="text-slate-400 hover:text-red-500 p-1 text-xs" title="Hapus">✕</button>
             </div>
-            <div class="flex items-center gap-1.5 mt-3">
-              <button onclick="QulasExt.openStagingItem(${index}, 'view')" class="flex-1 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">View</button>
-              <button onclick="QulasExt.openStagingItem(${index}, 'edit')" class="flex-1 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 text-white">Edit di Editor</button>
-              <button onclick="QulasExt.saveSingleStagingToLibrary(${index})" class="py-1.5 px-2.5 text-xs font-semibold rounded-lg border border-emerald-500/40 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" title="Simpan ke Sidebar">Simpan</button>
+            <div class="grid grid-cols-4 gap-1 mt-2.5">
+              <button type="button" onclick="QulasExt.openStagingItem(${index}, 'view')" class="py-1.5 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">View</button>
+              <button type="button" onclick="QulasExt.openStagingItem(${index}, 'edit')" class="py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 text-white">Edit</button>
+              <button type="button" onclick="QulasExt.openAIUpdateForStaging('single', ${index})" class="py-1.5 text-[11px] font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" title="Perbarui komponen ini dengan AI">AI Edit</button>
+              <button type="button" onclick="QulasExt.saveSingleStagingToLibrary(${index})" class="py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500/40 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" title="Simpan ke Sidebar">Simpan</button>
             </div>
           `;
           container.appendChild(el);
@@ -1049,9 +1325,15 @@
           return;
         }
         const normIcon = QulasExt.normalizeSvgTo24(document.getElementById('ce-inp-icon').value).svg;
+        const prev = state.stagingList[idx];
+        const key = ensureStagingKey(prev);
         state.stagingList[idx] = {
+          ...prev,
+          _qsKey: key,
+          _rev: prev._rev || 1,
           id: state.data.id,
           name: document.getElementById('ce-inp-name').value || 'AI Component',
+          description: state.data.description ?? prev.description ?? '',
           icon: normIcon,
           template: state.data.template,
           style: state.data.style,
@@ -1060,7 +1342,7 @@
           script: JSON.parse(JSON.stringify(state.data.script || {})),
           tour: JSON.parse(JSON.stringify(QulasExt.tour.currentDraft || null)),
         };
-        QulasExt.stagingStatus[idx] = 'edited';
+        QulasExt.stagingStatus[key] = 'edited';
         QulasExt.renderStagingNavigator();
         mip.global.renderStagingList();
         QulasExt.toast('Perubahan disimpan kembali ke Manage List.', 'success');
@@ -1069,6 +1351,7 @@
       QulasExt.saveSingleStagingToLibrary = (idx) => {
         const rawComp = state.stagingList[idx];
         if (!rawComp) return;
+        const key = ensureStagingKey(rawComp);
         const parsed = serializeRawComp(rawComp);
         const groupName = (document.getElementById('ce-inp-group')?.value || 'AI Components').trim() || 'AI Components';
         const compId = rawComp.id || mip.createUUID();
@@ -1097,7 +1380,7 @@
         const existingIdx = targetGroup.data.findIndex((c) => c.id === compId);
         if (existingIdx >= 0) targetGroup.data[existingIdx] = newComponent;
         else targetGroup.data.push(newComponent);
-        QulasExt.stagingStatus[idx] = 'saved';
+        QulasExt.stagingStatus[key] = 'saved';
         if (mip.global.refreshSidebar) mip.global.refreshSidebar();
         mip.global.renderStagingList();
         QulasExt.renderStagingNavigator();
@@ -1115,24 +1398,41 @@
         if (!bar) {
           bar = document.createElement('div');
           bar.id = 'qs-staging-nav';
-          bar.className = 'px-4 py-2 flex items-center justify-between gap-3 text-xs shrink-0';
+          bar.className = 'px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0';
           modalCard.insertBefore(bar, modalCard.children[1]);
         }
         const idx = QulasExt.stagingIndex;
         const total = state.stagingList.length;
+        const rev = Number(state.stagingList[idx]?._rev) || 1;
         bar.innerHTML = `
           <div class="flex items-center gap-2">
             <button type="button" onclick="QulasExt.openStagingItem(${idx - 1}, '${QulasExt.stagingViewMode}')" ${idx === 0 ? 'disabled class="opacity-40 px-2 py-1 rounded border border-slate-300 dark:border-slate-600"' : 'class="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 font-semibold"'}>← Prev</button>
-            <span class="font-semibold tabular-nums">Item ${idx + 1} dari ${total} (${QulasExt.stagingViewMode === 'view' ? 'View Mode' : 'Edit Mode'})</span>
+            <span class="font-semibold tabular-nums">Item ${idx + 1}/${total}${rev > 1 ? ` · v${rev}` : ''} (${QulasExt.stagingViewMode === 'view' ? 'View' : 'Edit'})</span>
             <button type="button" onclick="QulasExt.openStagingItem(${idx + 1}, '${QulasExt.stagingViewMode}')" ${idx >= total - 1 ? 'disabled class="opacity-40 px-2 py-1 rounded border border-slate-300 dark:border-slate-600"' : 'class="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 font-semibold"'}>Next →</button>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" onclick="QulasExt.openAIUpdateForStaging('single', ${idx})" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Update AI</button>
             <button type="button" onclick="QulasExt.applyCurrentEditorToStaging()" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white font-semibold">Update List</button>
             <button type="button" onclick="QulasExt.applyCurrentEditorToStaging(); QulasExt.saveSingleStagingToLibrary(${idx});" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Simpan ke Sidebar</button>
             <button type="button" onclick="mip4U.global.toggleStagingModal(true)" class="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 font-semibold">Manage List</button>
           </div>
         `;
       };
+
+      const origSaveAll = mip.global.saveAllFromStaging;
+      if (origSaveAll && !origSaveAll._qsWrapped) {
+        const wrappedSaveAll = () => {
+          origSaveAll();
+          if (state.stagingList.length === 0) {
+            QulasExt.stagingSelected = [];
+            QulasExt.stagingStatus = {};
+            QulasExt.stagingIndex = -1;
+            QulasExt.renderStagingNavigator();
+          }
+        };
+        wrappedSaveAll._qsWrapped = true;
+        mip.global.saveAllFromStaging = wrappedSaveAll;
+      }
 
       const origClose = mip.global.closeComponentEditor;
       mip.global.closeComponentEditor = () => {
@@ -1145,25 +1445,276 @@
     // --- AI COMPONENT & FLOW GENERATOR (SERVER-SIDE GEMINI) ---
     installServerAI(mip, state) {
       QulasExt.setAIMode = (mode) => {
-        QulasExt.aiMode = mode;
+        const nextMode = mode === 'flow' ? 'flow' : (mode === 'update' ? 'update' : 'component');
+        QulasExt.aiMode = nextMode;
         const btnC = document.getElementById('qs-ai-tab-comp');
         const btnF = document.getElementById('qs-ai-tab-flow');
+        const btnU = document.getElementById('qs-ai-tab-update');
         const submit = document.getElementById('qs-ai-submit');
         const promptEl = document.getElementById('qs-ai-prompt');
-        if (btnC && btnF) {
+        const updPanel = document.getElementById('qs-ai-update-panel');
+        if (btnC && btnF && btnU) {
           const active = 'flex-1 py-2 text-xs font-semibold rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm';
           const idle = 'flex-1 py-2 text-xs font-semibold rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-white';
-          btnC.className = mode === 'component' ? active : idle;
-          btnF.className = mode === 'flow' ? active : idle;
+          btnC.className = nextMode === 'component' ? active : idle;
+          btnF.className = nextMode === 'flow' ? active : idle;
+          btnU.className = nextMode === 'update' ? active : idle;
+        }
+        if (updPanel) {
+          updPanel.classList.toggle('hidden', nextMode !== 'update');
+        }
+        if (nextMode === 'update') {
+          if (!QulasExt.aiUpdateContext) {
+            QulasExt.aiUpdateContext = QulasExt.resolveDefaultUpdateContext();
+          }
+          QulasExt.renderAIUpdatePanel();
         }
         if (submit) {
-          submit.textContent = mode === 'component' ? 'Generate Components' : 'Generate Flow Automation';
+          if (nextMode === 'component') {
+            submit.textContent = 'Generate Components';
+            submit.disabled = false;
+          } else if (nextMode === 'flow') {
+            submit.textContent = 'Generate Flow Automation';
+            submit.disabled = false;
+          } else {
+            const targetCount = QulasExt.getActiveUpdateTargets().length;
+            submit.textContent = targetCount > 0 ? `Update ${targetCount} Komponen` : 'Update Komponen';
+            submit.disabled = targetCount === 0;
+          }
         }
         if (promptEl) {
-          promptEl.placeholder = mode === 'component'
+          promptEl.placeholder = nextMode === 'component'
             ? 'Contoh: Buat komponen Counter dengan tombol +1, -1, Reset, dan warna indikator yang bisa diatur di state.'
-            : 'Contoh: Buat flow tombol memicu input teks lalu diteruskan ke debugger dan LED indikator.';
+            : nextMode === 'flow'
+              ? 'Contoh: Buat flow tombol memicu input teks lalu diteruskan ke debugger dan LED indikator.'
+              : 'Contoh: Ubah warna header jadi emerald, tambahkan tombol Reset, dan pastikan nilai dikirim ke port-out.';
         }
+      };
+
+      QulasExt.resolveDefaultUpdateContext = () => {
+        const list = state.stagingList || [];
+        const editorModal = document.getElementById('component-editor-modal');
+        const editorOpen = editorModal && !editorModal.classList.contains('hidden');
+        if (editorOpen && QulasExt.stagingIndex >= 0 && list[QulasExt.stagingIndex]) {
+          const key = QulasExt.ensureStagingKey(list[QulasExt.stagingIndex]);
+          return { scope: 'single', singleKey: key, targetKeys: [key], preserveStructure: true };
+        }
+        const selectedKeys = QulasExt.getSelectedStagingKeys ? QulasExt.getSelectedStagingKeys() : [];
+        if (selectedKeys.length > 0) {
+          return { scope: 'selected', singleKey: selectedKeys[0], targetKeys: [...selectedKeys], preserveStructure: true };
+        }
+        if (list.length > 0) {
+          const allKeys = list.map((c) => QulasExt.ensureStagingKey(c));
+          return { scope: 'all', singleKey: allKeys[0], targetKeys: allKeys, preserveStructure: true };
+        }
+        if (editorOpen) {
+          return { scope: 'editor', singleKey: '__editor__', targetKeys: ['__editor__'], preserveStructure: true };
+        }
+        return { scope: 'all', singleKey: null, targetKeys: [], preserveStructure: true };
+      };
+
+      QulasExt.getActiveUpdateTargets = () => {
+        const ctx = QulasExt.aiUpdateContext;
+        if (!ctx) return [];
+        const list = state.stagingList || [];
+        if (ctx.scope === 'editor') {
+          const live = QulasExt.syncActiveEditorToLiveState ? QulasExt.syncActiveEditorToLiveState(true) : null;
+          if (!live) return [];
+          return [{ source: 'editor', key: '__editor__', index: -1, raw: live, serialized: QulasExt.serializeStagingComponent(live) }];
+        }
+        const mapByKey = new Map();
+        list.forEach((raw, idx) => {
+          const key = QulasExt.ensureStagingKey(raw);
+          mapByKey.set(key, { source: 'staging', key, index: idx, raw, serialized: QulasExt.serializeStagingComponent(raw) });
+        });
+        if (ctx.scope === 'all') {
+          return Array.from(mapByKey.values());
+        }
+        if (ctx.scope === 'single') {
+          const found = ctx.singleKey ? mapByKey.get(ctx.singleKey) : null;
+          return found ? [found] : (list.length > 0 ? [mapByKey.get(QulasExt.ensureStagingKey(list[0]))] : []);
+        }
+        const chosen = (Array.isArray(ctx.targetKeys) ? ctx.targetKeys : [])
+          .map((k) => mapByKey.get(k))
+          .filter(Boolean);
+        return chosen;
+      };
+
+      QulasExt.setAIUpdateScope = (scope) => {
+        const list = state.stagingList || [];
+        const prev = QulasExt.aiUpdateContext || { preserveStructure: true, targetKeys: [], singleKey: null };
+        if (scope === 'editor') {
+          QulasExt.aiUpdateContext = { scope: 'editor', singleKey: '__editor__', targetKeys: ['__editor__'], preserveStructure: prev.preserveStructure !== false };
+        } else if (scope === 'all') {
+          const allKeys = list.map((c) => QulasExt.ensureStagingKey(c));
+          QulasExt.aiUpdateContext = { scope: 'all', singleKey: prev.singleKey || allKeys[0] || null, targetKeys: allKeys, preserveStructure: prev.preserveStructure !== false };
+        } else if (scope === 'single') {
+          const fallback = (QulasExt.stagingIndex >= 0 && list[QulasExt.stagingIndex])
+            ? QulasExt.ensureStagingKey(list[QulasExt.stagingIndex])
+            : (list[0] ? QulasExt.ensureStagingKey(list[0]) : null);
+          const singleKey = prev.singleKey && list.some((c) => QulasExt.ensureStagingKey(c) === prev.singleKey) ? prev.singleKey : fallback;
+          QulasExt.aiUpdateContext = { scope: 'single', singleKey, targetKeys: singleKey ? [singleKey] : [], preserveStructure: prev.preserveStructure !== false };
+        } else {
+          const sel = QulasExt.getSelectedStagingKeys ? QulasExt.getSelectedStagingKeys() : [];
+          const validKeys = new Set(list.map((c) => QulasExt.ensureStagingKey(c)));
+          const existing = (Array.isArray(prev.targetKeys) ? prev.targetKeys : []).filter((k) => validKeys.has(k));
+          const targetKeys = existing.length > 0 ? existing : sel;
+          QulasExt.aiUpdateContext = { scope: 'selected', singleKey: prev.singleKey || targetKeys[0] || null, targetKeys, preserveStructure: prev.preserveStructure !== false };
+        }
+        QulasExt.setAIMode('update');
+      };
+
+      QulasExt.setAIUpdateSingleKey = (key) => {
+        if (!QulasExt.aiUpdateContext) QulasExt.aiUpdateContext = { scope: 'single', preserveStructure: true };
+        QulasExt.aiUpdateContext.scope = 'single';
+        QulasExt.aiUpdateContext.singleKey = key;
+        QulasExt.aiUpdateContext.targetKeys = key ? [key] : [];
+        QulasExt.setAIMode('update');
+      };
+
+      QulasExt.toggleAIUpdateChip = (key) => {
+        if (!QulasExt.aiUpdateContext) QulasExt.aiUpdateContext = { scope: 'selected', targetKeys: [], preserveStructure: true };
+        const ctx = QulasExt.aiUpdateContext;
+        if (ctx.scope === 'single') {
+          QulasExt.setAIUpdateSingleKey(key);
+          return;
+        }
+        const cur = new Set(ctx.scope === 'all' ? (state.stagingList || []).map((c) => QulasExt.ensureStagingKey(c)) : (ctx.targetKeys || []));
+        if (cur.has(key)) cur.delete(key);
+        else cur.add(key);
+        ctx.scope = 'selected';
+        ctx.targetKeys = Array.from(cur);
+        QulasExt.stagingSelected = [...ctx.targetKeys];
+        if (mip.global.renderStagingList) mip.global.renderStagingList();
+        QulasExt.setAIMode('update');
+      };
+
+      QulasExt.toggleAIUpdatePreserve = (checked) => {
+        if (!QulasExt.aiUpdateContext) QulasExt.aiUpdateContext = QulasExt.resolveDefaultUpdateContext();
+        QulasExt.aiUpdateContext.preserveStructure = Boolean(checked);
+      };
+
+      QulasExt.applyQuickUpdatePrompt = (text) => {
+        const promptEl = document.getElementById('qs-ai-prompt');
+        if (!promptEl) return;
+        const cur = promptEl.value.trim();
+        if (!cur) promptEl.value = text;
+        else if (!cur.toLowerCase().includes(text.toLowerCase())) promptEl.value = `${cur}. ${text}`;
+        promptEl.focus();
+      };
+
+      QulasExt.renderAIUpdatePanel = () => {
+        const panel = document.getElementById('qs-ai-update-panel');
+        if (!panel) return;
+        const list = state.stagingList || [];
+        const editorModal = document.getElementById('component-editor-modal');
+        const editorOpen = editorModal && !editorModal.classList.contains('hidden');
+        const ctx = QulasExt.aiUpdateContext || QulasExt.resolveDefaultUpdateContext();
+        QulasExt.aiUpdateContext = ctx;
+        const selectedKeys = new Set(ctx.scope === 'selected' ? (ctx.targetKeys || []) : (QulasExt.getSelectedStagingKeys ? QulasExt.getSelectedStagingKeys() : []));
+
+        const scopeButtons = [];
+        if (list.length > 0) {
+          scopeButtons.push(`<button type="button" class="qs-upd-scope-btn ${ctx.scope === 'single' ? 'active' : ''}" onclick="QulasExt.setAIUpdateScope('single')">1 Item</button>`);
+          scopeButtons.push(`<button type="button" class="qs-upd-scope-btn ${ctx.scope === 'selected' ? 'active' : ''}" onclick="QulasExt.setAIUpdateScope('selected')">Terpilih (${ctx.scope === 'selected' ? (ctx.targetKeys || []).length : selectedKeys.size})</button>`);
+          scopeButtons.push(`<button type="button" class="qs-upd-scope-btn ${ctx.scope === 'all' ? 'active' : ''}" onclick="QulasExt.setAIUpdateScope('all')">Semua (${list.length})</button>`);
+        }
+        if (editorOpen && QulasExt.stagingIndex < 0) {
+          scopeButtons.push(`<button type="button" class="qs-upd-scope-btn ${ctx.scope === 'editor' ? 'active' : ''}" onclick="QulasExt.setAIUpdateScope('editor')">Editor Saat Ini</button>`);
+        }
+
+        let targetUi = '';
+        if (ctx.scope === 'editor') {
+          const liveName = document.getElementById('ce-inp-name')?.value || state.data?.name || 'Component';
+          targetUi = `<div class="qs-upd-target-list"><span class="qs-upd-chip checked">✎ ${QulasExt.escapeHtml(liveName)} (Component Editor)</span></div>`;
+        } else if (list.length === 0) {
+          targetUi = `<div class="text-[11.5px] text-amber-600 dark:text-amber-400">Belum ada komponen di Generated List. Generate komponen dulu atau buka salah satu komponen di Component Editor.</div>`;
+        } else if (ctx.scope === 'single') {
+          const activeKey = ctx.singleKey || QulasExt.ensureStagingKey(list[0]);
+          const opts = list.map((c, idx) => {
+            const k = QulasExt.ensureStagingKey(c);
+            const rev = Number(c._rev) || 1;
+            return `<option value="${QulasExt.escapeHtml(k)}" ${k === activeKey ? 'selected' : ''}>#${idx + 1} ${QulasExt.escapeHtml(c.name || 'Component')}${rev > 1 ? ` (v${rev})` : ''}</option>`;
+          }).join('');
+          targetUi = `
+            <select class="w-full text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800" onchange="QulasExt.setAIUpdateSingleKey(this.value)">
+              ${opts}
+            </select>
+          `;
+        } else {
+          const chips = list.map((c) => {
+            const k = QulasExt.ensureStagingKey(c);
+            const rev = Number(c._rev) || 1;
+            const checked = ctx.scope === 'all' || (ctx.targetKeys || []).includes(k);
+            return `<button type="button" class="qs-upd-chip ${checked ? 'checked' : ''}" onclick="QulasExt.toggleAIUpdateChip('${QulasExt.escapeHtml(k)}')">${checked ? '✓' : '+'} ${QulasExt.escapeHtml(c.name || 'Component')}${rev > 1 ? ` <span class="opacity-70">v${rev}</span>` : ''}</button>`;
+          }).join('');
+          targetUi = `<div class="qs-upd-target-list">${chips}</div>`;
+        }
+
+        const quickPresets = [
+          'Rapikan UI & dukungan dark mode',
+          'Perbaiki bug logic script & handler klik',
+          'Tambahkan validasi input dan null-check',
+          'Tambahkan kontrol interaktif & state baru',
+        ];
+        const quickHtml = quickPresets.map((t) => (
+          `<button type="button" class="qs-upd-quick-btn" onclick="QulasExt.applyQuickUpdatePrompt('${QulasExt.escapeHtml(t)}')">+ ${QulasExt.escapeHtml(t)}</button>`
+        )).join('');
+
+        panel.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Target Pembaruan Komponen</span>
+            <span class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums">${QulasExt.getActiveUpdateTargets().length} siap diperbarui</span>
+          </div>
+          ${scopeButtons.length ? `<div class="qs-upd-scope-row">${scopeButtons.join('')}</div>` : ''}
+          ${targetUi}
+          <label class="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" class="rounded accent-indigo-600" ${ctx.preserveStructure !== false ? 'checked' : ''} onchange="QulasExt.toggleAIUpdatePreserve(this.checked)" />
+            <span>Pertahankan nama, portId, dan tipe port (direkomendasikan)</span>
+          </label>
+          <div class="qs-upd-quick-row">${quickHtml}</div>
+        `;
+      };
+
+      QulasExt.openAIUpdateForStaging = (scope = 'all', index = -1) => {
+        if (QulasExt.stagingIndex >= 0 && QulasExt.syncActiveEditorIntoStaging) {
+          QulasExt.syncActiveEditorIntoStaging(true);
+        }
+        const list = state.stagingList || [];
+        if (list.length === 0) {
+          QulasExt.toast('Belum ada komponen di Generated List untuk diperbarui.', 'info');
+          return;
+        }
+        if (scope === 'single') {
+          const targetIdx = index >= 0 ? index : Math.max(0, QulasExt.stagingIndex);
+          const item = list[targetIdx];
+          if (!item) return;
+          const key = QulasExt.ensureStagingKey(item);
+          QulasExt.aiUpdateContext = { scope: 'single', singleKey: key, targetKeys: [key], preserveStructure: true };
+        } else if (scope === 'selected') {
+          const keys = QulasExt.getSelectedStagingKeys ? QulasExt.getSelectedStagingKeys() : [];
+          if (keys.length === 0) {
+            QulasExt.toast('Centang minimal 1 komponen di Generated List terlebih dahulu.', 'info');
+            return;
+          }
+          QulasExt.aiUpdateContext = { scope: 'selected', singleKey: keys[0], targetKeys: [...keys], preserveStructure: true };
+        } else {
+          const allKeys = list.map((c) => QulasExt.ensureStagingKey(c));
+          QulasExt.aiUpdateContext = { scope: 'all', singleKey: allKeys[0], targetKeys: allKeys, preserveStructure: true };
+        }
+        QulasExt.openAIStudio('update');
+      };
+
+      QulasExt.openAIUpdateForEditor = () => {
+        if (QulasExt.stagingIndex >= 0 && state.stagingList[QulasExt.stagingIndex]) {
+          QulasExt.syncActiveEditorIntoStaging?.(true);
+          QulasExt.openAIUpdateForStaging('single', QulasExt.stagingIndex);
+          return;
+        }
+        const synced = QulasExt.syncActiveEditorToLiveState?.(false);
+        if (!synced) return;
+        QulasExt.aiUpdateContext = { scope: 'editor', singleKey: '__editor__', targetKeys: ['__editor__'], preserveStructure: true };
+        QulasExt.openAIStudio('update');
       };
 
       QulasExt.aiStreamState = {
@@ -1293,7 +1844,9 @@
             const openBtn = doneBar.querySelector('#qs-ai-done-open');
             if (msgEl) msgEl.textContent = st.lastResultSummary;
             if (openBtn) {
-              openBtn.textContent = st.lastResultMode === 'component' ? 'Buka Daftar Komponen' : 'Lihat di Kanvas';
+              openBtn.textContent = st.lastResultMode === 'flow'
+                ? 'Lihat di Kanvas'
+                : (st.lastResultMode === 'update_editor' ? 'Kembali ke Editor' : 'Buka Daftar Komponen');
             }
           } else {
             doneBar.classList.add('hidden');
@@ -1304,7 +1857,7 @@
       QulasExt.openLastAIResult = () => {
         const modal = document.getElementById('qs-ai-studio-modal');
         if (modal) modal.classList.add('hidden');
-        if (QulasExt.aiStreamState.lastResultMode === 'component') {
+        if (QulasExt.aiStreamState.lastResultMode === 'component' || QulasExt.aiStreamState.lastResultMode === 'update') {
           mip.global.toggleStagingModal(true);
         }
       };
@@ -1323,6 +1876,7 @@
                   <p id="qs-ai-studio-subtitle" class="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 truncate">Buat komponen kustom atau seluruh flow otomatis</p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" id="qs-ai-history-btn" onclick="QulasExt.openAIPromptLogsModal()" class="qs-aip-trigger-btn" title="Riwayat prompt AI (tersimpan 3 hari)">Riwayat</button>
                   <button type="button" id="qs-ai-active-prov-btn" onclick="QulasExt.openAISettingsModal('text')" class="qs-aip-trigger-btn" title="Pilih atau kelola Text &amp; Code AI Provider">⚙ AI</button>
                   <button type="button" onclick="document.getElementById('qs-ai-studio-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 dark:hover:text-white text-lg w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
                 </div>
@@ -1331,7 +1885,9 @@
                 <div class="flex gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
                   <button type="button" id="qs-ai-tab-comp" onclick="QulasExt.setAIMode('component')">Komponen</button>
                   <button type="button" id="qs-ai-tab-flow" onclick="QulasExt.setAIMode('flow')">Flow (Otomasi)</button>
+                  <button type="button" id="qs-ai-tab-update" onclick="QulasExt.setAIMode('update')">Update AI</button>
                 </div>
+                <div id="qs-ai-update-panel" class="hidden qs-upd-panel"></div>
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-2">
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Bahasa</label>
@@ -1469,7 +2025,22 @@
         btn.textContent = useStream ? 'Streaming...' : 'Generating...';
         if (stopBtn) stopBtn.classList.remove('hidden');
         statusEl.classList.add('hidden');
-        QulasExt.appendAIStreamLog(`Memulai generate ${QulasExt.aiMode === 'component' ? 'komponen' : 'flow'} via ${provLabel} (${useStream ? 'Streaming SSE' : 'JSON Standard'})...`, 'info');
+        const modeText = QulasExt.aiMode === 'component'
+          ? 'komponen'
+          : (QulasExt.aiMode === 'update' ? 'pembaruan komponen' : 'flow');
+        QulasExt.appendAIStreamLog(`Memulai ${modeText} via ${provLabel} (${useStream ? 'Streaming SSE' : 'JSON Standard'})...`, 'info');
+
+        let logMeta = {
+          kind: QulasExt.aiMode === 'update' ? 'update_component' : (QulasExt.aiMode === 'flow' ? 'generate_flow' : 'generate_component'),
+          scope: QulasExt.aiMode === 'update' ? (QulasExt.aiUpdateContext?.scope || 'all') : 'new',
+          prompt,
+          language,
+          providerName: textProv.name || textProv.id || '',
+          providerModel: textProv.model || '',
+          streamed: useStream,
+          targetNames: [],
+          targetKeys: [],
+        };
 
         try {
           const isGemini = textProv.type === 'gemini';
@@ -1495,7 +2066,165 @@
           };
 
           let data;
-          if (QulasExt.aiMode === 'component') {
+          if (QulasExt.aiMode === 'update') {
+            if (QulasExt.stagingIndex >= 0 && QulasExt.syncActiveEditorIntoStaging) {
+              QulasExt.syncActiveEditorIntoStaging(true);
+            }
+            const targets = QulasExt.getActiveUpdateTargets();
+            if (targets.length === 0) {
+              throw new Error('Tidak ada komponen yang dipilih untuk diperbarui.');
+            }
+            if (targets.length > 20) {
+              throw new Error('Maksimal 20 komponen per satu permintaan pembaruan AI.');
+            }
+            const preserveStructure = QulasExt.aiUpdateContext?.preserveStructure !== false;
+            const componentsPayload = targets.map((t) => ({
+              targetKey: t.key,
+              id: t.raw?.id || '',
+              ...t.serialized,
+            }));
+            logMeta.targetNames = targets.map((t) => t.serialized.name || 'Component');
+            logMeta.targetKeys = targets.map((t) => t.key);
+            logMeta.scope = QulasExt.aiUpdateContext?.scope || 'all';
+
+            const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
+            const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
+            const body = isGemini
+              ? { mode: 'update_component', prompt, language, model: textProv.model, apiKey, stream: useStream, components: componentsPayload, preserveStructure }
+              : { mode: 'update_component', prompt, language, stream: useStream, components: componentsPayload, preserveStructure, provider: { ...customProvPayload, apiKey } };
+
+            QulasExt.appendAIStreamLog(`Mengirim ${targets.length} komponen ke AI (${logMeta.targetNames.join(', ')})...`, 'info');
+            if (useStream) {
+              data = await QulasExt.callAIStreamEndpoint(endpoint, body, streamCallbacks, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextStream({ mode: 'update_component', prompt, language, model: textProv.model, apiKey, components: componentsPayload, preserveStructure }, streamCallbacks)
+                  : QulasExt.directCustomTextStream({ mode: 'update_component', prompt, language, provider: { ...customProvPayload, apiKey }, components: componentsPayload, preserveStructure }, streamCallbacks)
+              ));
+            } else {
+              data = await QulasExt.callAIJsonEndpoint(endpoint, body, () => (
+                isGemini
+                  ? QulasExt.directGeminiTextCall({ mode: 'update_component', prompt, language, model: textProv.model, apiKey, components: componentsPayload, preserveStructure })
+                  : QulasExt.directCustomTextCall({ mode: 'update_component', prompt, language, provider: { ...customProvPayload, apiKey }, components: componentsPayload, preserveStructure })
+              ));
+              st.rawText = JSON.stringify(data, null, 2);
+              st.chars = st.rawText.length;
+              st.chunks = 1;
+            }
+
+            const returned = Array.isArray(data?.components)
+              ? data.components
+              : (data?.template ? [data] : []);
+            if (returned.length === 0) {
+              throw new Error('Respons AI tidak berisi komponen hasil pembaruan.');
+            }
+
+            const usedTargetIdx = new Set();
+            const findTargetForReturned = (ret, rIdx) => {
+              if (ret?.targetKey) {
+                const i = targets.findIndex((t, ti) => !usedTargetIdx.has(ti) && t.key === ret.targetKey);
+                if (i >= 0) return i;
+              }
+              if (ret?.id) {
+                const i = targets.findIndex((t, ti) => !usedTargetIdx.has(ti) && t.raw?.id && t.raw.id === ret.id);
+                if (i >= 0) return i;
+              }
+              if (returned.length === targets.length && !usedTargetIdx.has(rIdx)) {
+                return rIdx;
+              }
+              return targets.findIndex((_t, ti) => !usedTargetIdx.has(ti));
+            };
+
+            let updatedCount = 0;
+            const updatedNames = [];
+            const activeStagingKey = QulasExt.stagingIndex >= 0 ? state.stagingList[QulasExt.stagingIndex]?._qsKey : null;
+            let needReloadEditor = false;
+            let updatedEditorDirect = false;
+
+            returned.forEach((ret, rIdx) => {
+              const ti = findTargetForReturned(ret, rIdx);
+              if (ti < 0) return;
+              usedTargetIdx.add(ti);
+              const tgt = targets[ti];
+              const prev = tgt.raw || {};
+              const normIcon = QulasExt.normalizeSvgTo24(ret.icon || prev.icon || '').svg;
+              const srcPorts = Array.isArray(ret.ports) && ret.ports.length > 0 ? ret.ports : (tgt.serialized.ports || []);
+              const cleanPorts = srcPorts.map((p, i) => ({
+                ...p,
+                x: Math.round(Number(p.x) || 0),
+                y: Math.round(Number(p.y) || 0),
+                type: p.type || 'in',
+                portId: p.portId || `port-${i}`,
+                className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
+              }));
+              const cleanScript = {};
+              const rawScript = ret.script && typeof ret.script === 'object' ? ret.script : (tgt.serialized.script || {});
+              Object.keys(rawScript).forEach((k) => {
+                cleanScript[k] = typeof rawScript[k] === 'function' ? rawScript[k].toString() : String(rawScript[k]);
+              });
+              if (!cleanScript.main) cleanScript.main = 'function(data, scope, portId) { return data; }';
+
+              const merged = {
+                id: preserveStructure && prev.id ? prev.id : (ret.id || prev.id || mip.createUUID()),
+                name: ret.name || tgt.serialized.name || 'AI Component',
+                description: ret.description ?? tgt.serialized.description ?? '',
+                icon: normIcon,
+                template: ret.template || tgt.serialized.template,
+                style: ret.style ?? tgt.serialized.style ?? '',
+                ports: cleanPorts,
+                state: ret.state && typeof ret.state === 'object' ? ret.state : (tgt.serialized.state || {}),
+                script: cleanScript,
+                tour: ret.tour || prev.tour || null,
+              };
+
+              if (tgt.source === 'editor') {
+                QulasExt.applyUpdatedComponentToEditor(merged);
+                updatedEditorDirect = true;
+              } else {
+                const liveIdx = state.stagingList.findIndex((item) => QulasExt.ensureStagingKey(item) === tgt.key);
+                if (liveIdx < 0) return;
+                const nextRev = (Number(state.stagingList[liveIdx]?._rev) || 1) + 1;
+                state.stagingList[liveIdx] = {
+                  ...merged,
+                  _qsKey: tgt.key,
+                  _rev: nextRev,
+                  _lastUpdatedPrompt: prompt.slice(0, 300),
+                  _lastUpdatedAt: Date.now(),
+                };
+                QulasExt.stagingStatus[tgt.key] = 'ai_updated';
+                if (activeStagingKey && activeStagingKey === tgt.key) {
+                  needReloadEditor = true;
+                }
+              }
+              updatedCount += 1;
+              updatedNames.push(merged.name);
+            });
+
+            if (needReloadEditor && QulasExt.stagingIndex >= 0 && state.stagingList[QulasExt.stagingIndex]) {
+              QulasExt.applyUpdatedComponentToEditor(state.stagingList[QulasExt.stagingIndex]);
+            }
+            if (mip.global.renderStagingList) mip.global.renderStagingList();
+            if (QulasExt.renderStagingNavigator) QulasExt.renderStagingNavigator();
+
+            st.elapsedMs = Date.now() - st.startedAt;
+            st.lastResultMode = updatedEditorDirect ? 'update_editor' : 'update';
+            const aiSummary = typeof data?.summary === 'string' && data.summary.trim() ? data.summary.trim() : '';
+            const summaryMsg = `${updatedCount}/${targets.length} komponen diperbarui (${updatedNames.join(', ')})${aiSummary ? ' — ' + aiSummary : ''}`;
+            st.lastResultSummary = summaryMsg;
+            st.running = false;
+            QulasExt.appendAIStreamLog(`✓ Selesai! ${summaryMsg}`, 'success');
+            QulasExt.toast(`${updatedCount} komponen berhasil diperbarui dengan AI!`, 'success');
+            QulasExt.appendAIPromptLog({
+              ...logMeta,
+              status: 'success',
+              summary: summaryMsg,
+              chars: st.chars,
+              elapsedMs: st.elapsedMs,
+            });
+            if (autoClose) {
+              document.getElementById('qs-ai-studio-modal').classList.add('hidden');
+              if (!updatedEditorDirect) mip.global.toggleStagingModal(true);
+            }
+          } else if (QulasExt.aiMode === 'component') {
             const endpoint = isGemini ? '/api/gemini/generate-component' : '/api/ai/custom-text';
             const apiKey = QulasExt.getEffectiveProviderApiKey(textProv);
             const body = isGemini
@@ -1522,18 +2251,30 @@
             const comps = Array.isArray(data.components) ? data.components : [data];
             comps.forEach((c) => {
               if (c.icon) c.icon = QulasExt.normalizeSvgTo24(c.icon).svg;
+              QulasExt.ensureStagingKey(c);
+              c._rev = 1;
             });
             state.stagingList = [...state.stagingList, ...comps];
             if (data.example) {
               if (!state.stagedExamples) state.stagedExamples = [];
               state.stagedExamples.push(data.example);
             }
+            const compNames = comps.map((c) => c.name || 'Component');
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'component';
             st.lastResultSummary = `${comps.length} komponen siap ditinjau (${provLabel}).`;
             st.running = false;
             QulasExt.appendAIStreamLog(`✓ Selesai! ${comps.length} komponen berhasil di-parse dan masuk ke Staging List.`, 'success');
             QulasExt.toast(`${comps.length} komponen berhasil dibuat (${provLabel})!`, 'success');
+            QulasExt.appendAIPromptLog({
+              ...logMeta,
+              targetNames: compNames,
+              targetKeys: comps.map((c) => c._qsKey || ''),
+              status: 'success',
+              summary: `${comps.length} komponen dibuat: ${compNames.join(', ')}`,
+              chars: st.chars,
+              elapsedMs: st.elapsedMs,
+            });
             if (autoClose) {
               document.getElementById('qs-ai-studio-modal').classList.add('hidden');
               mip.global.toggleStagingModal(true);
@@ -1580,12 +2321,22 @@
             }
 
             QulasExt.applyGeneratedFlow(data, language);
+            const nodeCnt = (data.nodes || []).length;
+            const connCnt = (data.connections || []).length;
             st.elapsedMs = Date.now() - st.startedAt;
             st.lastResultMode = 'flow';
             st.lastResultSummary = `Flow "${data.title || 'AI Flow'}" berhasil dipasang di kanvas.`;
             st.running = false;
-            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${(data.nodes || []).length} node, ${(data.connections || []).length} koneksi) dipasang ke kanvas.`, 'success');
+            QulasExt.appendAIStreamLog(`✓ Selesai! Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi) dipasang ke kanvas.`, 'success');
             QulasExt.toast(`Flow "${data.title || 'AI Flow'}" berhasil dibuat (${provLabel})!`, 'success');
+            QulasExt.appendAIPromptLog({
+              ...logMeta,
+              targetNames: data.title ? [data.title] : [],
+              status: 'success',
+              summary: `Flow "${data.title || 'AI Flow'}" (${nodeCnt} node, ${connCnt} koneksi)`,
+              chars: st.chars,
+              elapsedMs: st.elapsedMs,
+            });
             if (autoClose) {
               document.getElementById('qs-ai-studio-modal').classList.add('hidden');
             }
@@ -1596,6 +2347,13 @@
           const isAbort = err?.name === 'AbortError';
           const errMsg = isAbort ? 'Streaming dibatalkan.' : (err?.message || 'Terjadi kesalahan saat generate.');
           QulasExt.appendAIStreamLog(isAbort ? errMsg : `✕ Error: ${errMsg}`, isAbort ? 'warn' : 'error');
+          QulasExt.appendAIPromptLog({
+            ...logMeta,
+            status: isAbort ? 'aborted' : 'error',
+            errorMessage: errMsg,
+            chars: st.chars,
+            elapsedMs: st.elapsedMs,
+          });
           statusEl.className = 'text-xs rounded-lg px-3 py-2 border border-red-300 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300';
           statusEl.textContent = errMsg;
           statusEl.classList.remove('hidden');
@@ -1908,7 +2666,29 @@
         }
         this.renderTourEditorTab();
         this.toast('Naskah panduan berhasil dibuat! Silakan cek atau putar suara.', 'success');
+        this.appendAIPromptLog({
+          kind: 'tour_script',
+          scope: 'tour',
+          prompt: `Buat naskah tour untuk komponen "${compName}" (${d.steps.length} langkah)${d.description ? ': ' + d.description : ''}`,
+          language: d.language === 'id-ID' ? 'id' : 'en',
+          providerName: textProv.name || textProv.id || '',
+          providerModel: textProv.model || '',
+          targetNames: [compName],
+          status: 'success',
+          summary: `${d.steps.length} langkah narasi dibuat`,
+        });
       } catch (e) {
+        this.appendAIPromptLog({
+          kind: 'tour_script',
+          scope: 'tour',
+          prompt: `Buat naskah tour untuk komponen "${compName}" (${d.steps.length} langkah)`,
+          language: d.language === 'id-ID' ? 'id' : 'en',
+          providerName: textProv.name || textProv.id || '',
+          providerModel: textProv.model || '',
+          targetNames: [compName],
+          status: 'error',
+          errorMessage: e?.message || 'Gagal membuat naskah tour',
+        });
         this.toast(e.message, 'error');
       }
     },
@@ -2298,7 +3078,7 @@
       return doneData;
     },
 
-    async directCustomTextStream({ mode, prompt, language, palette, provider }, opts = {}) {
+    async directCustomTextStream({ mode, prompt, language, palette, provider, components, preserveStructure }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
@@ -2318,6 +3098,9 @@
       if (mode === 'component') {
         systemInstruction = this.getComponentSystemInstruction();
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'update_component') {
+        systemInstruction = this.getComponentUpdateSystemInstruction();
+        userPrompt = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
         systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
@@ -2383,7 +3166,7 @@
       return JSON.parse(this.extractJsonLoose(fullText));
     },
 
-    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey }, opts = {}) {
+    async directGeminiTextStream({ mode, prompt, language, palette, model, apiKey, components, preserveStructure }, opts = {}) {
       const { onStatus, onDelta, signal } = opts;
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
@@ -2393,6 +3176,9 @@
       if (mode === 'component') {
         systemText = this.getComponentSystemInstruction();
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'update_component') {
+        systemText = this.getComponentUpdateSystemInstruction();
+        userText = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
         systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
@@ -2459,7 +3245,7 @@
       return data;
     },
 
-    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider }) {
+    async directCustomTextCall({ mode, prompt, language, palette, componentName, description, steps, provider, components, preserveStructure }) {
       const base = String(provider?.baseUrl || '').trim().replace(/\/+$/, '');
       const ep = String(provider?.endpointPath || '/chat/completions').trim();
       const fullUrl = `${base}${ep.startsWith('/') ? '' : '/'}${ep}`;
@@ -2481,6 +3267,9 @@
       } else if (mode === 'component') {
         systemInstruction = this.getComponentSystemInstruction();
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'update_component') {
+        systemInstruction = this.getComponentUpdateSystemInstruction();
+        userPrompt = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
         systemInstruction = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
@@ -2509,7 +3298,7 @@
       return JSON.parse(this.extractJsonLoose(typeof content === 'string' ? content : JSON.stringify(content)));
     },
 
-    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey }) {
+    async directGeminiTextCall({ mode, prompt, language, palette, componentName, description, steps, model, apiKey, components, preserveStructure }) {
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider.');
       const targetModel = /^gemini-[a-z0-9._-]+$/i.test(String(model || '').trim()) ? String(model).trim() : 'gemini-2.5-flash';
@@ -2521,6 +3310,9 @@
       } else if (mode === 'component') {
         systemText = this.getComponentSystemInstruction();
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nUser request: ${prompt}`;
+      } else if (mode === 'update_component') {
+        systemText = this.getComponentUpdateSystemInstruction();
+        userText = this.buildComponentUpdatePrompt({ prompt, language, components, preserveStructure });
       } else if (mode === 'flow') {
         systemText = 'You are an AQULAS Flow Studio architect. Return STRICT JSON { "title": "...", "description": "...", "customComponents": [], "nodes": [], "connections": [], "tourSteps": [] }.';
         userText = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nPalette:\n${JSON.stringify(palette || [])}\nUser request: ${prompt}`;
@@ -2622,6 +3414,468 @@ Schema:
     ]
   }
 }`;
+    },
+
+    getComponentUpdateSystemInstruction() {
+      return `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according to the user's instructions and return STRICT JSON ONLY.
+
+### OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON starting with { and ending with }. Do NOT use Markdown code fences.
+- Return ALL provided components updated in place, copying each component's targetKey (and id) verbatim.
+- Schema: { "components": [ { "targetKey": "...", "id": "...", "name": "...", "description": "...", "icon": "<svg ...>", "style": "", "state": {}, "ports": [...], "template": "...", "script": { "main": "function(data, scope, portId) { ... }" } } ], "summary": "Brief summary of changes" }
+- Preserve working functionality/handlers that the user did not ask to remove.
+- Follow AQULAS rules strictly: valid 24x24 SVG icon; Tailwind light/dark contrast; input x: -6, output x matching card width (w-40->154, w-44->170, w-48->186, w-52->202, w-56->218), y spacing >= 26px; inline HTML handlers only (onclick="mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)"); no addEventListener or <script> inside template; guard DOM queries; push outputs with mip4U.global.executeFlow(scope.id, 'port-out-id', payload) without double-returning from main.`;
+    },
+
+    buildComponentUpdatePrompt({ prompt, language, components, preserveStructure = true }) {
+      const safeList = (Array.isArray(components) ? components : []).slice(0, 20).map((c, idx) => ({
+        targetKey: String(c?.targetKey || c?.id || `item-${idx}`),
+        ...(c?.id ? { id: String(c.id) } : {}),
+        name: String(c?.name || `Component ${idx + 1}`),
+        description: String(c?.description || ''),
+        icon: String(c?.icon || ''),
+        style: String(c?.style || ''),
+        state: c?.state && typeof c.state === 'object' ? c.state : {},
+        ports: Array.isArray(c?.ports) ? c.ports : [],
+        template: String(c?.template || ''),
+        script: c?.script && typeof c.script === 'object' ? c.script : { main: 'function(data, scope, portId) { return data; }' },
+      }));
+      const langLabel = language === 'id' ? 'Indonesian' : 'English';
+      const structureNote = preserveStructure !== false
+        ? 'Preserve existing component names, portId values, and port types unless explicitly instructed otherwise.'
+        : 'You may rename components or adjust ports as needed to fulfill the request.';
+      return `Preferred language for names/descriptions/summary: ${langLabel}.\nStructure rule: ${structureNote}\nTotal components to update: ${safeList.length}\n\nExisting component(s) JSON:\n${JSON.stringify(safeList, null, 2)}\n\nUser update instruction:\n${prompt}`;
+    },
+
+    // --- 3-DAY AI PROMPT HISTORY LOGS (GUEST: LOCALSTORAGE, LOGGED IN: FIREBASE) ---
+    getAIPromptLogsStorageKey(uid = null) {
+      const targetUid = uid !== undefined && uid !== null ? String(uid).trim() : '';
+      return targetUid ? `qulas_ai_prompt_logs_v1_uid_${targetUid}` : 'qulas_ai_prompt_logs_v1_guest';
+    },
+
+    pruneAIPromptLogs(rawEntries, now = Date.now()) {
+      const list = Array.isArray(rawEntries) ? rawEntries : [];
+      const retention = this.AI_LOG_RETENTION_MS || (3 * 24 * 60 * 60 * 1000);
+      const maxEntries = this.AI_LOG_MAX_ENTRIES || 200;
+      const cutoff = now - retention;
+      const kept = [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const ts = Number(item.timestamp);
+        if (!Number.isFinite(ts) || ts < cutoff || ts > now + 60000) continue;
+        kept.push({
+          id: String(item.id || `log-${ts}-${Math.random().toString(36).slice(2, 6)}`),
+          timestamp: ts,
+          kind: String(item.kind || 'generate_component'),
+          scope: String(item.scope || 'new'),
+          prompt: String(item.prompt || '').slice(0, 2000),
+          language: String(item.language || 'id'),
+          providerName: String(item.providerName || '').slice(0, 80),
+          providerModel: String(item.providerModel || '').slice(0, 100),
+          status: String(item.status || 'success'),
+          targetNames: Array.isArray(item.targetNames) ? item.targetNames.slice(0, 30).map((n) => String(n || '').slice(0, 80)) : [],
+          targetKeys: Array.isArray(item.targetKeys) ? item.targetKeys.slice(0, 30).map((k) => String(k || '').slice(0, 100)) : [],
+          summary: String(item.summary || '').slice(0, 300),
+          errorMessage: String(item.errorMessage || '').slice(0, 400),
+          streamed: Boolean(item.streamed),
+          chars: Number(item.chars) || 0,
+          elapsedMs: Number(item.elapsedMs) || 0,
+        });
+      }
+      kept.sort((a, b) => b.timestamp - a.timestamp);
+      const sliced = kept.slice(0, maxEntries);
+      return { entries: sliced, removedCount: Math.max(0, list.length - sliced.length) };
+    },
+
+    getAIPromptLogsStore(uidOverride = undefined) {
+      const uid = uidOverride !== undefined ? uidOverride : (this.activeUser?.uid || null);
+      const scopeKey = this.getAIPromptLogsStorageKey(uid);
+      let rawList = [];
+      let updatedAt = 0;
+      try {
+        const raw = localStorage.getItem(scopeKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            rawList = Array.isArray(parsed.entries) ? parsed.entries : [];
+            updatedAt = Number(parsed.updatedAt) || 0;
+          }
+        }
+      } catch (e) {}
+      const { entries, removedCount } = this.pruneAIPromptLogs(rawList, Date.now());
+      if (removedCount > 0) {
+        try {
+          localStorage.setItem(scopeKey, JSON.stringify({ entries, updatedAt: Date.now() }));
+        } catch (e) {}
+        if (uid) {
+          window.parent.postMessage({ type: 'QULAS_SAVE_AI_LOGS', uid, entries, updatedAt: Date.now() }, '*');
+        }
+      }
+      return { entries, updatedAt, removedCount, uid, scopeKey };
+    },
+
+    saveAIPromptLogsStore(rawEntries, syncCloud = true, explicitUpdatedAt = null) {
+      const uid = this.activeUser?.uid || null;
+      const scopeKey = this.getAIPromptLogsStorageKey(uid);
+      const { entries, removedCount } = this.pruneAIPromptLogs(rawEntries, Date.now());
+      const updatedAt = explicitUpdatedAt !== null ? Number(explicitUpdatedAt) : Date.now();
+      try {
+        localStorage.setItem(scopeKey, JSON.stringify({ entries, updatedAt }));
+      } catch (e) {}
+      if (syncCloud && uid) {
+        window.parent.postMessage({ type: 'QULAS_SAVE_AI_LOGS', uid, entries, updatedAt }, '*');
+      }
+      if (typeof this._refreshOpenAIPromptLogsModal === 'function') {
+        this._refreshOpenAIPromptLogsModal();
+      }
+      return { entries, updatedAt, removedCount };
+    },
+
+    appendAIPromptLog(entry) {
+      const store = this.getAIPromptLogsStore();
+      const now = Date.now();
+      const newItem = {
+        id: `log-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: now,
+        ...entry,
+      };
+      return this.saveAIPromptLogsStore([newItem, ...store.entries], true, now);
+    },
+
+    deleteAIPromptLog(logId) {
+      const store = this.getAIPromptLogsStore();
+      const next = store.entries.filter((item) => item.id !== logId);
+      this.saveAIPromptLogsStore(next, true, Date.now());
+      this.toast('Entri riwayat prompt dihapus.', 'info');
+    },
+
+    applyCloudAILogs(uid, cloudEntries, cloudUpdatedAt = 0) {
+      const currentUid = this.activeUser?.uid || null;
+      if ((uid || null) !== currentUid) return;
+      if (!currentUid) {
+        // Guest: strictly prune local guest logs older than 3 days
+        this.getAIPromptLogsStore(null);
+        if (typeof this._refreshOpenAIPromptLogsModal === 'function') {
+          this._refreshOpenAIPromptLogsModal();
+        }
+        return;
+      }
+      const scopeKey = this.getAIPromptLogsStorageKey(currentUid);
+      let localList = [];
+      let localTs = 0;
+      try {
+        const raw = localStorage.getItem(scopeKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          localList = Array.isArray(parsed?.entries) ? parsed.entries : [];
+          localTs = Number(parsed?.updatedAt) || 0;
+        }
+      } catch (e) {}
+      const localPruned = this.pruneAIPromptLogs(localList, Date.now());
+      if (cloudEntries === null) {
+        if (localPruned.entries.length > 0) {
+          window.parent.postMessage({ type: 'QULAS_SAVE_AI_LOGS', uid: currentUid, entries: localPruned.entries, updatedAt: localTs || Date.now() }, '*');
+        }
+        if (typeof this._refreshOpenAIPromptLogsModal === 'function') {
+          this._refreshOpenAIPromptLogsModal();
+        }
+        return;
+      }
+      const cloudPruned = this.pruneAIPromptLogs(cloudEntries, Date.now());
+      if (localTs > (Number(cloudUpdatedAt) || 0)) {
+        try {
+          localStorage.setItem(scopeKey, JSON.stringify({ entries: localPruned.entries, updatedAt: localTs }));
+        } catch (e) {}
+        window.parent.postMessage({ type: 'QULAS_SAVE_AI_LOGS', uid: currentUid, entries: localPruned.entries, updatedAt: localTs }, '*');
+      } else {
+        const nextTs = Number(cloudUpdatedAt) || Date.now();
+        try {
+          localStorage.setItem(scopeKey, JSON.stringify({ entries: cloudPruned.entries, updatedAt: nextTs }));
+        } catch (e) {}
+        if (cloudPruned.removedCount > 0) {
+          window.parent.postMessage({ type: 'QULAS_SAVE_AI_LOGS', uid: currentUid, entries: cloudPruned.entries, updatedAt: nextTs }, '*');
+        }
+      }
+      if (typeof this._refreshOpenAIPromptLogsModal === 'function') {
+        this._refreshOpenAIPromptLogsModal();
+      }
+    },
+
+    pruneAndSyncAIPromptLogs(notify = false) {
+      const store = this.getAIPromptLogsStore();
+      if (notify) {
+        this.toast(
+          store.removedCount > 0
+            ? `${store.removedCount} log lebih dari 3 hari dihapus otomatis.`
+            : 'Semua log sudah dalam batas 3 hari terakhir.',
+          store.removedCount > 0 ? 'success' : 'info'
+        );
+      }
+      return store.removedCount;
+    },
+
+    initAIPromptLogMaintenance() {
+      this.pruneAndSyncAIPromptLogs(false);
+      if (this._aiLogPruneTimer) clearInterval(this._aiLogPruneTimer);
+      this._aiLogPruneTimer = setInterval(() => {
+        this.pruneAndSyncAIPromptLogs(false);
+      }, 10 * 60 * 1000);
+    },
+
+    formatRelativeLogTime(ts) {
+      const diff = Math.max(0, Date.now() - Number(ts || 0));
+      const min = Math.floor(diff / 60000);
+      if (min < 1) return 'baru saja';
+      if (min < 60) return `${min} menit lalu`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return `${hr} jam lalu`;
+      const day = Math.floor(hr / 24);
+      return `${day} hari lalu`;
+    },
+
+    reusePromptFromLog(logId) {
+      const store = this.getAIPromptLogsStore();
+      const entry = store.entries.find((e) => e.id === logId);
+      if (!entry) return;
+      document.getElementById('qs-ai-logs-modal')?.remove();
+      this._refreshOpenAIPromptLogsModal = null;
+
+      if (entry.kind === 'update_component') {
+        const list = window.__qulasCEState?.stagingList || [];
+        const validKeys = new Set(list.map((c) => QulasExt.ensureStagingKey?.(c)).filter(Boolean));
+        const matched = (entry.targetKeys || []).filter((k) => validKeys.has(k));
+        if (matched.length > 0) {
+          this.aiUpdateContext = {
+            scope: matched.length === 1 && entry.scope === 'single' ? 'single' : (matched.length === list.length && entry.scope === 'all' ? 'all' : 'selected'),
+            singleKey: matched[0],
+            targetKeys: matched,
+            preserveStructure: true,
+          };
+        } else {
+          this.aiUpdateContext = null;
+        }
+        this.openAIStudio('update');
+      } else if (entry.kind === 'generate_flow') {
+        this.openAIStudio('flow');
+      } else {
+        this.openAIStudio('component');
+      }
+      const promptEl = document.getElementById('qs-ai-prompt');
+      if (promptEl) {
+        promptEl.value = entry.prompt || '';
+        promptEl.focus();
+      }
+      const langEl = document.getElementById('qs-ai-lang');
+      if (langEl && (entry.language === 'id' || entry.language === 'en')) {
+        langEl.value = entry.language;
+      }
+      this.toast('Prompt dimuat kembali ke AI Architect.', 'info');
+    },
+
+    async copyPromptFromLog(logId) {
+      const store = this.getAIPromptLogsStore();
+      const entry = store.entries.find((e) => e.id === logId);
+      if (!entry?.prompt) return;
+      try {
+        await navigator.clipboard.writeText(entry.prompt);
+        this.toast('Prompt disalin ke clipboard.', 'success');
+      } catch (e) {
+        this.toast('Gagal menyalin prompt.', 'error');
+      }
+    },
+
+    openAIPromptLogsModal() {
+      document.getElementById('qs-ai-logs-modal')?.remove();
+      this._aiLogClearConfirm = false;
+      const overlay = document.createElement('div');
+      overlay.id = 'qs-ai-logs-modal';
+      overlay.className = 'qs-modal-backdrop qs-aip-backdrop';
+      document.body.appendChild(overlay);
+
+      const close = () => {
+        this._refreshOpenAIPromptLogsModal = null;
+        this._aiLogClearConfirm = false;
+        overlay.remove();
+      };
+
+      const esc = (v) => QulasExt.escapeHtml(v == null ? '' : String(v));
+
+      const kindLabel = (e) => {
+        if (e.kind === 'update_component') {
+          if (e.scope === 'single') return 'Update 1 Item';
+          if (e.scope === 'selected') return 'Update Terpilih';
+          if (e.scope === 'editor') return 'Update Editor';
+          return 'Update Semua';
+        }
+        if (e.kind === 'generate_flow') return 'Generate Flow';
+        if (e.kind === 'tour_script') return 'Naskah Tour';
+        return 'Generate Komponen';
+      };
+
+      const render = () => {
+        const store = this.getAIPromptLogsStore();
+        const filter = this._aiLogModalFilter || 'all';
+        const q = (this._aiLogModalQuery || '').trim().toLowerCase();
+        const activeUser = this.activeUser;
+
+        const filtered = store.entries.filter((e) => {
+          if (filter === 'component' && e.kind !== 'generate_component') return false;
+          if (filter === 'update' && e.kind !== 'update_component') return false;
+          if (filter === 'flow' && e.kind !== 'generate_flow') return false;
+          if (filter === 'tour' && e.kind !== 'tour_script') return false;
+          if (filter === 'error' && e.status !== 'error' && e.status !== 'aborted') return false;
+          if (q) {
+            const hay = `${e.prompt} ${e.summary} ${e.errorMessage} ${(e.targetNames || []).join(' ')} ${e.providerName} ${e.providerModel}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const storageInfoHtml = activeUser
+          ? `<span>☁️ <strong>Firebase Cloud</strong> (${esc(activeUser.displayName || activeUser.email)})</span>`
+          : `<span>💾 <strong>LocalStorage</strong> (Mode Tamu / Belum Login)</span>`;
+
+        const filters = [
+          ['all', 'Semua'],
+          ['component', 'Generate'],
+          ['update', 'Update'],
+          ['flow', 'Flow'],
+          ['tour', 'Tour'],
+          ['error', 'Error'],
+        ].map(([val, lbl]) => (
+          `<button type="button" class="qs-ailog-filter-btn ${filter === val ? 'active' : ''}" data-filter="${val}">${lbl}</button>`
+        )).join('');
+
+        const listHtml = filtered.length === 0
+          ? `<div class="text-center text-slate-400 text-xs py-14">Tidak ada riwayat prompt yang cocok dalam 3 hari terakhir.</div>`
+          : filtered.map((e) => {
+              const dt = new Date(e.timestamp);
+              const dateStr = dt.toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+              const relStr = this.formatRelativeLogTime(e.timestamp);
+              const stClass = e.status === 'success' ? 'ok' : (e.status === 'aborted' ? 'warn' : 'err');
+              const stLabel = e.status === 'success' ? 'Berhasil' : (e.status === 'aborted' ? 'Dibatalkan' : 'Gagal');
+              const isUpd = e.kind === 'update_component';
+              const targetsText = Array.isArray(e.targetNames) && e.targetNames.length > 0
+                ? `<div class="qs-ailog-summary"><strong>Target:</strong> ${esc(e.targetNames.join(', '))}</div>`
+                : '';
+              const summaryText = e.status === 'success' && e.summary
+                ? `<div class="qs-ailog-summary">${esc(e.summary)}</div>`
+                : (e.errorMessage ? `<div class="qs-ailog-summary err">${esc(e.errorMessage)}</div>` : '');
+              const metaBits = [
+                e.providerName || e.providerModel ? `${e.providerName || ''}${e.providerModel ? ' · ' + e.providerModel : ''}` : '',
+                e.elapsedMs ? `${(e.elapsedMs / 1000).toFixed(1)}s` : '',
+                e.chars ? `${e.chars.toLocaleString('id-ID')} kar` : '',
+              ].filter(Boolean).join(' | ');
+              return `
+                <article class="qs-ailog-card">
+                  <div class="qs-ailog-card-head">
+                    <div class="qs-ailog-badges">
+                      <span class="qs-ailog-badge ${isUpd ? 'upd' : ''}">${esc(kindLabel(e))}</span>
+                      <span class="qs-ailog-badge ${stClass}">${stLabel}</span>
+                      ${e.streamed ? '<span class="qs-ailog-badge">SSE</span>' : ''}
+                    </div>
+                    <span class="qs-ailog-time">${esc(dateStr)} (${esc(relStr)})</span>
+                  </div>
+                  ${targetsText}
+                  <pre class="qs-ailog-prompt">${esc(e.prompt)}</pre>
+                  ${summaryText}
+                  <div class="qs-ailog-foot-row">
+                    <span class="qs-ailog-prov">${esc(metaBits || '-')}</span>
+                    <div class="qs-ailog-actions">
+                      <button type="button" class="qs-btn-xs" data-reuse="${esc(e.id)}">Pakai Lagi</button>
+                      <button type="button" class="qs-btn-xs" data-copy="${esc(e.id)}">Salin</button>
+                      <button type="button" class="qs-btn-xs qs-btn-xs-danger" data-del="${esc(e.id)}">Hapus</button>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('');
+
+        overlay.innerHTML = `
+          <div class="qs-ailog-dialog">
+            <div class="qs-aip-head">
+              <div>
+                <h3>Riwayat Prompt AI</h3>
+                <p>Menyimpan otomatis 3 hari terakhir — log &gt; 3 hari langsung dihapus</p>
+              </div>
+              <button type="button" class="qs-icon-close" id="qs-ailog-close" aria-label="Tutup">✕</button>
+            </div>
+            <div class="qs-ailog-meta-bar">
+              ${storageInfoHtml}
+              <span class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">${store.entries.length} log aktif (retensi 72 jam)</span>
+            </div>
+            <div class="qs-ailog-controls">
+              <div class="qs-ailog-filters">${filters}</div>
+              <input type="text" class="qs-ailog-search" id="qs-ailog-search" placeholder="Cari prompt / komponen / model..." value="${esc(this._aiLogModalQuery || '')}" />
+            </div>
+            <div class="qs-ailog-list">${listHtml}</div>
+            <div class="qs-aip-foot">
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" class="qs-btn-xs" id="qs-ailog-prune">Bersihkan &gt; 3 Hari</button>
+                <button type="button" class="qs-btn-xs qs-btn-xs-danger" id="qs-ailog-clear">${this._aiLogClearConfirm ? 'Klik Lagi untuk Hapus Semua' : 'Hapus Semua Log'}</button>
+              </div>
+              <button type="button" class="qs-btn-xs qs-btn-xs-primary" id="qs-ailog-done">Tutup</button>
+            </div>
+          </div>
+        `;
+
+        overlay.querySelector('#qs-ailog-close').onclick = close;
+        overlay.querySelector('#qs-ailog-done').onclick = close;
+        overlay.onclick = (ev) => { if (ev.target === overlay) close(); };
+
+        overlay.querySelectorAll('[data-filter]').forEach((btn) => {
+          btn.onclick = () => {
+            this._aiLogModalFilter = btn.getAttribute('data-filter') || 'all';
+            render();
+          };
+        });
+
+        const searchEl = overlay.querySelector('#qs-ailog-search');
+        if (searchEl) {
+          searchEl.addEventListener('input', () => {
+            const caret = searchEl.selectionStart;
+            this._aiLogModalQuery = searchEl.value;
+            render();
+            const nextSearch = overlay.querySelector('#qs-ailog-search');
+            if (nextSearch) {
+              nextSearch.focus();
+              try { nextSearch.setSelectionRange(caret, caret); } catch (e) {}
+            }
+          });
+        }
+
+        overlay.querySelectorAll('[data-reuse]').forEach((btn) => {
+          btn.onclick = () => this.reusePromptFromLog(btn.getAttribute('data-reuse'));
+        });
+        overlay.querySelectorAll('[data-copy]').forEach((btn) => {
+          btn.onclick = () => this.copyPromptFromLog(btn.getAttribute('data-copy'));
+        });
+        overlay.querySelectorAll('[data-del]').forEach((btn) => {
+          btn.onclick = () => this.deleteAIPromptLog(btn.getAttribute('data-del'));
+        });
+
+        overlay.querySelector('#qs-ailog-prune').onclick = () => {
+          this.pruneAndSyncAIPromptLogs(true);
+          render();
+        };
+        overlay.querySelector('#qs-ailog-clear').onclick = () => {
+          if (!this._aiLogClearConfirm) {
+            this._aiLogClearConfirm = true;
+            render();
+            return;
+          }
+          this._aiLogClearConfirm = false;
+          this.saveAIPromptLogsStore([], true, Date.now());
+          this.toast('Semua riwayat prompt AI dihapus.', 'info');
+          render();
+        };
+      };
+
+      this._refreshOpenAIPromptLogsModal = () => {
+        if (document.body.contains(overlay)) render();
+      };
+      render();
     },
 
     async directCustomTtsCall({ text, voice, language, speed, provider }) {
@@ -4620,7 +5874,20 @@ Schema:
         QulasExt.updateIconPreview();
       }
 
-      // 2. Add 5th tab: Tour & TTS inside Component Editor
+      // 2. Add Update AI button inside Component Editor header (works for both staging & library components)
+      const ceAiBtn = document.querySelector('#component-editor-modal button[onclick*="openAIModal"]');
+      if (ceAiBtn && !document.getElementById('qs-ce-update-ai-btn')) {
+        const updBtn = document.createElement('button');
+        updBtn.type = 'button';
+        updBtn.id = 'qs-ce-update-ai-btn';
+        updBtn.className = 'flex items-center gap-1 px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded transition';
+        updBtn.textContent = 'Update AI';
+        updBtn.title = 'Perbarui komponen yang sedang dibuka dengan AI';
+        updBtn.onclick = () => QulasExt.openAIUpdateForEditor?.();
+        ceAiBtn.parentNode.insertBefore(updBtn, ceAiBtn.nextSibling);
+      }
+
+      // 2.5. Add 5th tab: Tour & TTS inside Component Editor
       const tabBar = document.getElementById('ce-btn-ports')?.parentNode;
       if (tabBar && !document.getElementById('ce-btn-tour')) {
         document.getElementById('ce-btn-ports').classList.add('border-r');
@@ -7446,11 +8713,17 @@ ${safeTpl}
       QulasExt.activeUser = msg.user || null;
       QulasExt.syncAuthButton();
       QulasExt.syncAIProviderBadges();
+      QulasExt.pruneAndSyncAIPromptLogs(false);
       if (typeof QulasExt._refreshOpenAISettingsModal === 'function') {
         QulasExt._refreshOpenAISettingsModal();
       }
+      if (typeof QulasExt._refreshOpenAIPromptLogsModal === 'function') {
+        QulasExt._refreshOpenAIPromptLogsModal();
+      }
     } else if (msg.type === 'QULAS_SET_AI_SETTINGS') {
       QulasExt.applyCloudAISettings(msg.uid || null, msg.settings || null);
+    } else if (msg.type === 'QULAS_SET_AI_LOGS') {
+      QulasExt.applyCloudAILogs(msg.uid || null, msg.entries === undefined ? null : msg.entries, msg.updatedAt || 0);
     } else if (msg.type === 'QULAS_LOAD_WORKSPACE') {
       QulasExt.loadFullWorkspace(msg.workspace, msg.source || 'localStorage', Boolean(msg.silent));
     } else if (msg.type === 'QULAS_NOTIFY') {
@@ -7534,6 +8807,7 @@ ${safeTpl}
       QulasExt.injectEditorEnhancements(mip, targetState);
       QulasExt.patchLegacyMarketplace();
       QulasExt.applyThemePreset(QulasExt.getActiveThemePresetId(), true);
+      QulasExt.initAIPromptLogMaintenance();
 
       // Add Play Guide button on sidebar components that have a tour
       window.parent.postMessage({ type: 'QULAS_READY' }, '*');

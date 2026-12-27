@@ -1,5 +1,7 @@
 import {
+  buildComponentUpdateUserPrompt,
   COMPONENT_SYSTEM_INSTRUCTION,
+  COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   createSseResponse,
   extractJsonText,
   FLOW_SYSTEM_INSTRUCTION,
@@ -28,6 +30,17 @@ export const onRequestPost = async (context: PagesContext) => {
     if (mode === 'test') {
       systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
       userPrompt = 'Ping';
+    } else if (mode === 'update_component') {
+      if (!Array.isArray(body?.components) || body.components.length === 0) {
+        return jsonResponse({ error: 'Tidak ada komponen yang dipilih untuk diperbarui.' }, 400);
+      }
+      systemInstruction = COMPONENT_UPDATE_SYSTEM_INSTRUCTION;
+      userPrompt = buildComponentUpdateUserPrompt({
+        prompt,
+        language,
+        components: body.components,
+        preserveStructure: body?.preserveStructure !== false,
+      });
     } else if (mode === 'flow') {
       const palette = Array.isArray(body?.palette) ? body.palette.slice(0, 80) : [];
       const paletteSummary = palette.map((c: any) => ({

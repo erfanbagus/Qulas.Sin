@@ -401,3 +401,118 @@ export async function loadUserAISettings(
     handleFirestoreError(err, OperationType.GET, path);
   }
 }
+
+const AI_LOGS_DOC_ID = 'ai_prompt_logs';
+export const AI_PROMPT_LOG_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+const AI_PROMPT_LOG_MAX_ENTRIES = 200;
+
+export interface AIPromptLogEntry {
+  id: string;
+  timestamp: number;
+  kind: string;
+  scope?: string;
+  prompt: string;
+  language?: string;
+  providerName?: string;
+  providerModel?: string;
+  status: string;
+  targetNames?: string[];
+  targetKeys?: string[];
+  summary?: string;
+  errorMessage?: string;
+  streamed?: boolean;
+  chars?: number;
+  elapsedMs?: number;
+}
+
+export function pruneAIPromptLogEntries(
+  rawEntries: unknown,
+  now = Date.now()
+): { entries: AIPromptLogEntry[]; removedCount: number } {
+  const list = Array.isArray(rawEntries) ? rawEntries : [];
+  const cutoff = now - AI_PROMPT_LOG_RETENTION_MS;
+  const kept: AIPromptLogEntry[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const ts = Number((item as any).timestamp);
+    if (!Number.isFinite(ts) || ts < cutoff || ts > now + 60_000) continue;
+    kept.push({
+      id: String((item as any).id || `log-${ts}`),
+      timestamp: ts,
+      kind: String((item as any).kind || 'generate_component'),
+      scope: String((item as any).scope || 'new'),
+      prompt: String((item as any).prompt || '').slice(0, 2000),
+      language: String((item as any).language || 'id'),
+      providerName: String((item as any).providerName || '').slice(0, 80),
+      providerModel: String((item as any).providerModel || '').slice(0, 100),
+      status: String((item as any).status || 'success'),
+      targetNames: Array.isArray((item as any).targetNames)
+        ? (item as any).targetNames.slice(0, 30).map((n: any) => String(n || '').slice(0, 80))
+        : [],
+      targetKeys: Array.isArray((item as any).targetKeys)
+        ? (item as any).targetKeys.slice(0, 30).map((k: any) => String(k || '').slice(0, 100))
+        : [],
+      summary: String((item as any).summary || '').slice(0, 300),
+      errorMessage: String((item as any).errorMessage || '').slice(0, 400),
+      streamed: Boolean((item as any).streamed),
+      chars: Number((item as any).chars) || 0,
+      elapsedMs: Number((item as any).elapsedMs) || 0,
+    });
+  }
+  kept.sort((a, b) => b.timestamp - a.timestamp);
+  const sliced = kept.slice(0, AI_PROMPT_LOG_MAX_ENTRIES);
+  return { entries: sliced, removedCount: Math.max(0, list.length - sliced.length) };
+}
+
+export async function saveUserAIPromptLogs(
+  uid: string,
+  rawEntries: AIPromptLogEntry[],
+  clientUpdatedAt = Date.now()
+): Promise<{ entries: AIPromptLogEntry[]; updatedAt: number }> {
+  const path = `users/${uid}/workspaces/${AI_LOGS_DOC_ID}`;
+  const { entries } = pruneAIPromptLogEntries(rawEntries, Date.now());
+  const safeUpdatedAt = Number(clientUpdatedAt) || Date.now();
+  const safeData = cleanForFirestore({
+    entries,
+    updatedAt: safeUpdatedAt,
+    prunedAt: Date.now(),
+  });
+  try {
+    await setDoc(doc(db, 'users', uid, 'workspaces', AI_LOGS_DOC_ID), {
+      id: AI_LOGS_DOC_ID,
+      ownerId: uid,
+      title: 'AI Prompt Logs',
+      version: '1.0',
+      data: safeData,
+      updatedAt: serverTimestamp(),
+    });
+    return { entries, updatedAt: safeUpdatedAt };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function loadUserAIPromptLogs(
+  uid: string
+): Promise<{ entries: AIPromptLogEntry[]; updatedAt: number } | null> {
+  const path = `users/${uid}/workspaces/${AI_LOGS_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'workspaces', AI_LOGS_DOC_ID));
+    if (!snap.exists()) return null;
+    const raw = snap.data()?.data;
+    if (!raw || typeof raw !== 'object') return null;
+    const { entries, removedCount } = pruneAIPromptLogEntries((raw as any).entries, Date.now());
+    const updatedAt = Number((raw as any).updatedAt) || Date.now();
+    // Immediately delete expired (> 3 days) entries from Firebase
+    if (removedCount > 0) {
+      try {
+        await saveUserAIPromptLogs(uid, entries, Date.now());
+      } catch (pruneErr) {
+        console.warn('Failed to persist pruned AI logs to Firebase:', pruneErr);
+      }
+    }
+    return { entries, updatedAt };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}

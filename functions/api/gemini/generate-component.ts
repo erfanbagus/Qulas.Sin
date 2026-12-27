@@ -1,5 +1,7 @@
 import {
+  buildComponentUpdateUserPrompt,
   COMPONENT_SYSTEM_INSTRUCTION,
+  COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   createSseResponse,
   jsonResponse,
   type PagesContext,
@@ -39,7 +41,20 @@ export const onRequestPost = async (context: PagesContext) => {
       return jsonResponse({ ok: true, model, sample: JSON.stringify(parsed).slice(0, 120) });
     }
 
-    const inputPrompt = `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+    const isUpdate = mode === 'update_component';
+    if (isUpdate && (!Array.isArray(body?.components) || body.components.length === 0)) {
+      return jsonResponse({ error: 'Tidak ada komponen yang dipilih untuk diperbarui.' }, 400);
+    }
+
+    const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+    const inputPrompt = isUpdate
+      ? buildComponentUpdateUserPrompt({
+          prompt,
+          language,
+          components: body.components,
+          preserveStructure: body?.preserveStructure !== false,
+        })
+      : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
 
     if (wantsStream) {
       return createSseResponse(async (emit) => {
@@ -47,7 +62,7 @@ export const onRequestPost = async (context: PagesContext) => {
           apiKey,
           {
             model,
-            systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+            systemInstruction,
             input: inputPrompt,
             thinkingLevel: 'low',
           },
@@ -64,7 +79,7 @@ export const onRequestPost = async (context: PagesContext) => {
 
     const parsed = await runGeminiJsonInteraction(apiKey, {
       model,
-      systemInstruction: COMPONENT_SYSTEM_INSTRUCTION,
+      systemInstruction,
       input: inputPrompt,
       thinkingLevel: 'low',
     });
