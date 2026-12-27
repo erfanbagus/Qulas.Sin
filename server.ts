@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { getSecretsStatus, proxyCustomTextCompletion, proxyCustomTextStream, proxyCustomTts } from './cloudflare/customProvider.ts';
 import {
   buildComponentUpdateUserPrompt,
+  buildTourPromptAddendum,
   COMPONENT_SYSTEM_INSTRUCTION,
   COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   extractJsonText,
@@ -92,6 +93,7 @@ async function startServer() {
       }
 
       const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+      const includeTour = req.body?.includeTour !== false;
       const inputPrompt = isUpdate
         ? buildComponentUpdateUserPrompt({
             prompt,
@@ -99,7 +101,7 @@ async function startServer() {
             components: req.body.components,
             preserveStructure: req.body?.preserveStructure !== false,
           })
-        : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+        : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'component')}\nUser request: ${prompt}`;
 
       if (wantsStream) {
         await streamExpressSse(req, res, async (emit) => {
@@ -167,8 +169,9 @@ async function startServer() {
           stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
         }));
 
+      const includeTour = req.body?.includeTour !== false;
       const model = resolveTextModel(req.body?.model);
-      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+      const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'flow')}\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
 
       if (wantsStream) {
         await streamExpressSse(req, res, async (emit) => {
@@ -285,8 +288,9 @@ async function startServer() {
         return res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
       }
 
+      const includeTour = req.body?.includeTour !== false;
       let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
-      let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+      let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'component')}\nUser request: ${prompt}`;
 
       if (mode === 'test') {
         systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
@@ -313,7 +317,7 @@ async function startServer() {
           stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
         }));
         systemInstruction = FLOW_SYSTEM_INSTRUCTION;
-        userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+        userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'flow')}\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
       } else if (mode === 'tour_script') {
         systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
         userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${req.body?.componentName || ''}\nDescription: ${req.body?.description || ''}\nRecorded actions:\n${JSON.stringify(req.body?.steps || [], null, 2)}`;

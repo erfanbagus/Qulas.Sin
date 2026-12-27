@@ -1,5 +1,6 @@
 import {
   buildComponentUpdateUserPrompt,
+  buildTourPromptAddendum,
   COMPONENT_SYSTEM_INSTRUCTION,
   COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   createSseResponse,
@@ -24,8 +25,9 @@ export const onRequestPost = async (context: PagesContext) => {
       return jsonResponse({ error: 'Prompt tidak boleh kosong.' }, 400);
     }
 
+    const includeTour = body?.includeTour !== false;
     let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
-    let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+    let userPrompt = `Preferred language: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'component')}\nUser request: ${prompt}`;
 
     if (mode === 'test') {
       systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
@@ -52,7 +54,7 @@ export const onRequestPost = async (context: PagesContext) => {
         stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
       }));
       systemInstruction = FLOW_SYSTEM_INSTRUCTION;
-      userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+      userPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'flow')}\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
     } else if (mode === 'tour_script') {
       systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
       userPrompt = `Language: ${language === 'id' ? 'Indonesian' : 'English'}\nComponent: ${body?.componentName || ''}\nDescription: ${body?.description || ''}\nRecorded actions:\n${JSON.stringify(body?.steps || [], null, 2)}`;

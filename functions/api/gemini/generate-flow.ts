@@ -1,4 +1,5 @@
 import {
+  buildTourPromptAddendum,
   createSseResponse,
   FLOW_SYSTEM_INSTRUCTION,
   jsonResponse,
@@ -40,8 +41,9 @@ export const onRequestPost = async (context: PagesContext) => {
       stateKeys: c.state && typeof c.state === 'object' ? Object.keys(c.state) : [],
     }));
 
+    const includeTour = body?.includeTour !== false;
     const model = resolveTextModel(body?.model);
-    const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
+    const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'flow')}\n\nAvailable palette components:\n${JSON.stringify(paletteSummary, null, 2)}\n\nUser request: ${prompt}`;
 
     if (wantsStream) {
       return createSseResponse(async (emit) => {

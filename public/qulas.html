@@ -2970,28 +2970,24 @@ Structure:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: UI & STYLING (Tailwind CSS)**
-- Use Tailwind CSS classes inside \`template\` for styling (e.g., \`bg - white border rounded shadow - md p - 2\`).
-- Keep components compact but usable.
-- **Port Positioning:** - Input ports: \`x: -10\` (Left side). Color suggestion: \`bg - orange - 500\`.
-  - Output ports: \`x: 200\` (Right side). Color suggestion: \`bg - teal - 500\`.
-  - Adjust \`y\` positions to avoid overlapping ports.
+**RULE A: FLEXIBLE MODERN TAILWIND CSS**
+- Use flexible, expressive Tailwind CSS classes matching the component's domain (gradients, soft shadows, rounded-2xl, dark/light harmony, subtle rings, clean typography). Avoid rigid repetitive Bootstrap-style header boxes.
+- Keep the canvas card **simple & compact**. If the component has multiple settings, rules, templates, or detailed logs, place a sleek **⚙ Settings / Detail** button on the card that opens a modal using \`mip4U.global.openNodeModal({ nodeId: this.id, title: '...', html: '...' })\`.
 
-**RULE B: EVENT HANDLERS**
-- AQULAS does not support standard \`addEventListener\`.
-- You MUST use inline HTML attributes calling the global scope.
-- Pattern: \`onclick = "mip4U.global[this.closest('.cmp-ctr').id].YOUR_FUNCTION_NAME(this)"\`
-- \`onchange\`, \`oninput\`, etc., follow the same pattern.
+**RULE B: SMART PORTS WITH [LETTER][NUMBER] LABELS**
+- ONLY include ports that are functionally needed:
+  - Pure trigger/source (e.g., Button, Test Trigger, Clock): ONLY \`out\` port(s).
+  - Pure display/sink (e.g., Debug, LED, Toast, Viewer): ONLY \`in\` port(s).
+  - Middle processor/transformer: BOTH \`in\` and \`out\` port(s) matching real branches/inputs.
+- Give every port a compact label code matching \`[LETTER][NUMBER]\` (e.g., \`I1\`, \`I2\` for inputs, \`O1\`, \`O2\` for outputs) and a brief \`description\`.
+- Input ports: \`x: -6\` (left edge), output ports: right edge matching card width (\`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202). Space \`y\` by >= 28px.
 
-**RULE C: SCRIPT & LOGIC**
-1. **main(data, scope, portId)** function is MANDATORY.
-   - It runs when data arrives at a port.
-   - \`scope.element\`: Access the DOM root of the component.
-   - \`scope.state\`: Access persistent data.
-2. **Output / Flow Trigger:**
-   - NEVER return a value to output.
-   - ALWAYS use: \`mip4U.global.executeFlow(scope.id, 'port-output-id', data)\`.
-   - Access ID inside custom functions via \`this.id\` (NEVER \`this.closest('.cmp-ctr').id\`, because \`this\` is the node scope object, not a DOM element).
+**RULE C: EVENT HANDLERS & SCRIPT**
+- Use inline HTML attributes calling \`mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)\` (inside modals use \`mip4U.global['\${this.id}'].METHOD(this)\` — \`openNodeModal\` also auto-binds!).
+- \`main(data, scope, portId)\` is MANDATORY. Always check \`portId\` for multi-input nodes and guard DOM lookups.
+- Inside custom methods, \`this\` is the node scope object — ALWAYS use \`this.id\`, \`this.state\`, and \`this.element\` (NEVER \`this.closest('.cmp-ctr').id\`).
+- Push outputs via \`mip4U.global.executeFlow(scope.id, 'port-out', data)\` (or \`this.id\` in custom methods). Do NOT both return a value from \`main\` and call \`executeFlow\`.
+- Include a concise \`tour\` object explaining what each port badge (\`I1\`, \`O1\`, etc.), button, and modal does.
 
 ### 3. GOLDEN EXAMPLE
 Study this example carefully.
@@ -4351,21 +4347,109 @@ Study this example carefully.
                         header.className = `px-5 w-fit absolute top-[-15px] left-0 right-0 m-auto flex justify-center items-center mt-2 text-${mip.theme?.set || 'indigo'}-200 hover:text-${mip.theme?.set || 'indigo'}-400 cursor-grab z-10`;
                         header.innerHTML = `<div class="relative flex items-center gap-1  px-2 py-0.5 shadow-sm" ><svg class="cursor-grab text-gray-400" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="2.5" cy="5.5" r=".75"/><circle cx="8" cy="5.5" r=".75"/><circle cx="13.5" cy="5.5" r=".75"/><circle cx="2.5" cy="10.5" r=".75"/><circle cx="8" cy="10.5" r=".75"/><circle cx="13.5" cy="10.5" r=".75"/></g></svg></div>`;
 
+                        if (!mip.global.openNodeModal) {
+                            mip.global.closeNodeModal = function () {
+                                const modal = document.getElementById('qs-node-modal');
+                                if (!modal) return;
+                                const onClose = modal._qsOnClose;
+                                modal._qsOnClose = null;
+                                modal.classList.remove('open');
+                                setTimeout(() => { if (!modal.classList.contains('open')) modal.style.display = 'none'; }, 180);
+                                if (typeof onClose === 'function') { try { onClose(); } catch (e) {} }
+                            };
+                            mip.global.openNodeModal = function (opts = {}) {
+                                const nodeId = opts.nodeId || '';
+                                const title = opts.title || 'Pengaturan Komponen';
+                                const subtitle = opts.subtitle || '';
+                                const width = opts.width || '440px';
+                                let html = String(opts.html || '');
+                                if (nodeId) {
+                                    html = html
+                                        .replace(/mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)\.id\s*\]/g, `mip4U.global['${nodeId}']`)
+                                        .replace(/\{\{\s*nodeId\s*\}\}/g, nodeId);
+                                }
+                                let modal = document.getElementById('qs-node-modal');
+                                if (!modal) {
+                                    modal = document.createElement('div');
+                                    modal.id = 'qs-node-modal';
+                                    modal.className = 'qs-node-modal-overlay';
+                                    modal.innerHTML = `
+                                        <div class="qs-node-modal-card" role="dialog" aria-modal="true">
+                                            <div class="qs-node-modal-head">
+                                                <div class="qs-node-modal-titles">
+                                                    <h4 id="qs-nm-title"></h4>
+                                                    <p id="qs-nm-subtitle"></p>
+                                                </div>
+                                                <button type="button" id="qs-nm-close" class="qs-node-modal-close" aria-label="Tutup">&times;</button>
+                                            </div>
+                                            <div id="qs-nm-body" class="qs-node-modal-body" data-node-id=""></div>
+                                        </div>
+                                    `;
+                                    document.body.appendChild(modal);
+                                    modal.addEventListener('click', (ev) => {
+                                        if (ev.target === modal) mip.global.closeNodeModal();
+                                    });
+                                    modal.querySelector('#qs-nm-close')?.addEventListener('click', () => mip.global.closeNodeModal());
+                                    document.addEventListener('keydown', (ev) => {
+                                        if (ev.key === 'Escape' && modal.classList.contains('open')) mip.global.closeNodeModal();
+                                    });
+                                }
+                                const card = modal.querySelector('.qs-node-modal-card');
+                                if (card) card.style.maxWidth = width;
+                                modal.querySelector('#qs-nm-title').textContent = title;
+                                const subEl = modal.querySelector('#qs-nm-subtitle');
+                                if (subEl) {
+                                    subEl.textContent = subtitle;
+                                    subEl.style.display = subtitle ? 'block' : 'none';
+                                }
+                                const bodyEl = modal.querySelector('#qs-nm-body');
+                                bodyEl.setAttribute('data-node-id', nodeId);
+                                bodyEl.innerHTML = html;
+                                modal._qsOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
+                                modal.style.display = 'flex';
+                                requestAnimationFrame(() => modal.classList.add('open'));
+                                if (typeof opts.onMount === 'function') {
+                                    try { opts.onMount(bodyEl, nodeId ? mip.global[nodeId] : null); } catch (e) { console.error('[NodeModal onMount]', e); }
+                                }
+                                return bodyEl;
+                            };
+                        }
+
                         if (initCmp.ports && Array.isArray(initCmp.ports)) {
+                            let inCounter = 0;
+                            let outCounter = 0;
+                            const portMetaList = [];
                             initCmp.ports.forEach((port, index) => {
                                 const portElement = document.createElement('div');
                                 const customPortId = port.portId || `port-${index}`;
-                                portElement.className = `port absolute w-3 h-3 rounded-full cursor-pointer ${port.className}`;
+                                const pType = String(port.type || 'in').toLowerCase();
+                                const rawLbl = String(port.label || '').trim().toUpperCase();
+                                const autoLbl = pType === 'out' ? `O${++outCounter}` : `I${++inCounter}`;
+                                const portLabel = /^[A-Z][0-9]{1,2}$/.test(rawLbl) ? rawLbl : autoLbl;
+                                const portDesc = String(port.description || '').trim();
+                                portMetaList.push({ portId: customPortId, type: pType, label: portLabel, description: portDesc });
+
+                                portElement.className = `port absolute w-3 h-3 rounded-full cursor-pointer ${port.className || (pType === 'out' ? 'bg-teal-500' : 'bg-orange-500')}`;
                                 portElement.style.left = `${port.x}px`; portElement.style.top = `${port.y}px`;
                                 portElement.setAttribute('data-port-type', port.type);
                                 portElement.setAttribute('data-port-id', customPortId);
+                                portElement.setAttribute('data-port-label', portLabel);
                                 portElement.setAttribute('data-node-id', nodeId);
+                                portElement.setAttribute('title', portDesc ? `${portLabel} — ${portDesc} (${customPortId})` : `${portLabel} · ${customPortId}`);
+
+                                const badge = document.createElement('span');
+                                badge.className = `port-label-badge ${pType === 'out' ? 'port-label-out' : 'port-label-in'}`;
+                                badge.textContent = portLabel;
+                                badge.setAttribute('aria-hidden', 'true');
+                                portElement.appendChild(badge);
+
                                 // Support both mouse drag and touch drag / tap-to-connect
                                 portElement.addEventListener('mousedown', (e) => { e.stopPropagation(); startConnection(nodeId, customPortId, port.type, e, el); });
                                 portElement.addEventListener('mouseup', (e) => { e.stopPropagation(); endConnection(nodeId, customPortId, port.type, e, el); });
                                 portElement.addEventListener('touchstart', (e) => { e.stopPropagation(); startConnection(nodeId, customPortId, port.type, e, el); }, { passive: false });
                                 nodeContent.appendChild(portElement);
                             });
+                            mip.global[nodeId].portsMeta = portMetaList;
                         }
 
                         // Removed the if(!this.startConnection) block from here completely

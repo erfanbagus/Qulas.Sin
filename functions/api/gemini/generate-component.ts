@@ -1,5 +1,6 @@
 import {
   buildComponentUpdateUserPrompt,
+  buildTourPromptAddendum,
   COMPONENT_SYSTEM_INSTRUCTION,
   COMPONENT_UPDATE_SYSTEM_INSTRUCTION,
   createSseResponse,
@@ -47,6 +48,7 @@ export const onRequestPost = async (context: PagesContext) => {
     }
 
     const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+    const includeTour = body?.includeTour !== false;
     const inputPrompt = isUpdate
       ? buildComponentUpdateUserPrompt({
           prompt,
@@ -54,7 +56,7 @@ export const onRequestPost = async (context: PagesContext) => {
           components: body.components,
           preserveStructure: body?.preserveStructure !== false,
         })
-      : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.\nUser request: ${prompt}`;
+      : `Preferred language for names/descriptions: ${language === 'id' ? 'Indonesian' : 'English'}.${buildTourPromptAddendum(includeTour, language, 'component')}\nUser request: ${prompt}`;
 
     if (wantsStream) {
       return createSseResponse(async (emit) => {
