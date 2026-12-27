@@ -60,7 +60,7 @@ function notImplementedClass(name) {
 }
 var init_utils = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/_internal/utils.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -74,7 +74,7 @@ var init_utils = __esm({
 var _timeOrigin, _performanceNow, nodeTiming, PerformanceEntry, PerformanceMark, PerformanceMeasure, PerformanceResourceTiming, PerformanceObserverEntryList, Performance, PerformanceObserver, performance;
 var init_performance = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/perf_hooks/performance.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -321,7 +321,7 @@ var init_performance = __esm({
 // ../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/perf_hooks.mjs
 var init_perf_hooks = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/perf_hooks.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -359,7 +359,7 @@ var init_performance2 = __esm({
 var noop_default;
 var init_noop = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/mock/noop.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -373,7 +373,7 @@ import { Writable } from "node:stream";
 var _console, _ignoreErrors, _stderr, _stdout, log, info, trace, debug, table, error, warn, createTask, clear, count, countReset, dir, dirxml, group, groupEnd, groupCollapsed, profile, profileEnd, time, timeEnd, timeLog, timeStamp, Console, _times, _stdoutErrorHandler, _stderrErrorHandler;
 var init_console = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/console.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -416,7 +416,7 @@ var init_console = __esm({
 var workerdConsole, assert, clear2, context, count2, countReset2, createTask2, debug2, dir2, dirxml2, error2, group2, groupCollapsed2, groupEnd2, info2, log2, profile2, profileEnd2, table2, time2, timeEnd2, timeLog2, timeStamp2, trace2, warn2, console_default;
 var init_console2 = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/@cloudflare/unenv-preset/dist/runtime/node/console.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -479,7 +479,7 @@ var init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console = __
 var hrtime;
 var init_hrtime = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/process/hrtime.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -507,7 +507,7 @@ var init_hrtime = __esm({
 var ReadStream;
 var init_read_stream = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/tty/read-stream.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -533,7 +533,7 @@ var init_read_stream = __esm({
 var WriteStream;
 var init_write_stream = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/tty/write-stream.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -591,7 +591,7 @@ var init_write_stream = __esm({
 // ../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/tty.mjs
 var init_tty = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/tty.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -604,7 +604,7 @@ var init_tty = __esm({
 var NODE_VERSION;
 var init_node_version = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/process/node-version.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -617,7 +617,7 @@ import { EventEmitter } from "node:events";
 var Process;
 var init_process = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/unenv/dist/runtime/node/internal/process/process.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -864,7 +864,7 @@ var init_process = __esm({
 var globalProcess, getBuiltinModule, workerdProcess, unenvProcess, exit, features, platform, _channel, _debugEnd, _debugProcess, _disconnect, _events, _eventsCount, _exiting, _fatalException, _getActiveHandles, _getActiveRequests, _handleQueue, _kill, _linkedBinding, _maxListeners, _pendingMessage, _preload_modules, _rawDebug, _send, _startProfilerIdleNotifier, _stopProfilerIdleNotifier, _tickCallback, abort, addListener, allowedNodeEnvironmentFlags, arch, argv, argv0, assert2, availableMemory, binding, channel, chdir, config, connected, constrainedMemory, cpuUsage, cwd, debugPort, disconnect, dlopen, domain, emit, emitWarning, env, eventNames, execArgv, execPath, exitCode, finalization, getActiveResourcesInfo, getegid, geteuid, getgid, getgroups, getMaxListeners, getuid, hasUncaughtExceptionCaptureCallback, hrtime3, initgroups, kill, listenerCount, listeners, loadEnvFile, mainModule, memoryUsage, moduleLoadList, nextTick, off, on, once, openStdin, permission, pid, ppid, prependListener, prependOnceListener, rawListeners, reallyExit, ref, release, removeAllListeners, removeListener, report, resourceUsage, send, setegid, seteuid, setgid, setgroups, setMaxListeners, setSourceMapsEnabled, setuid, setUncaughtExceptionCaptureCallback, sourceMapsEnabled, stderr, stdin, stdout, throwDeprecation, title, traceDeprecation, umask, unref, uptime, version, versions, _process, process_default;
 var init_process2 = __esm({
   "../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/@cloudflare/unenv-preset/dist/runtime/node/process.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -1112,7 +1112,7 @@ var init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process = __
 // ../node_modules/retry/lib/retry_operation.js
 var require_retry_operation = __commonJS({
   "../node_modules/retry/lib/retry_operation.js"(exports, module) {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -1252,7 +1252,7 @@ var require_retry_operation = __commonJS({
 // ../node_modules/retry/lib/retry.js
 var require_retry = __commonJS({
   "../node_modules/retry/lib/retry.js"(exports) {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -1342,7 +1342,7 @@ var require_retry = __commonJS({
 // ../node_modules/retry/index.js
 var require_retry2 = __commonJS({
   "../node_modules/retry/index.js"(exports, module) {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -1354,7 +1354,7 @@ var require_retry2 = __commonJS({
 var require_p_retry = __commonJS({
   "../node_modules/p-retry/index.js"(exports, module) {
     "use strict";
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -17787,7 +17787,7 @@ function sleep(ms) {
 var import_p_retry, _defaultBaseGeminiUrl, _defaultBaseVertexUrl, BaseModule, MediaProcessing, Outcome, Language, FunctionResponseScheduling, Type, AuthType, HttpElementLocation, ApiSpec, SafetyPolicy, Environment, PhishBlockThreshold, Behavior, DynamicRetrievalConfigMode, ThinkingLevel, PersonGeneration, ProminentPeople, HarmCategory, HarmBlockMethod, HarmBlockThreshold, FunctionCallingConfigMode, AudioTranscriptionConfigMode, FinishReason, HarmProbability, HarmSeverity, UrlRetrievalStatus, BlockedReason, TrafficType, MediaModality, ModelStage, MediaResolution, Modality, Delivery, AspectRatio, ImageSize, TuningMode, AdapterSize, ResponseParseType, MatchOperation, ReinforcementTuningThinkingLevel, JobState, TuningJobState, AggregationMetric, PairwiseChoice, VideoOrientation, TuningSpeed, TuningTask, DocumentState, ServiceTier, PartMediaResolutionLevel, ToolType, ResourceScope, FeatureSelectionPreference, EmbeddingApiType, SafetyFilterLevel, ImagePromptLanguage, MaskReferenceMode, ControlReferenceType, SubjectReferenceType, EditMode, SegmentMode, VideoGenerationReferenceType, VideoGenerationMaskMode, VideoCompressionQuality, ImageResizeMode, TuningMethod, FileState, FileSource, TurnCompleteReason, InteractionStatus, VadSignalType, VoiceActivityType, StartSensitivity, EndSensitivity, ActivityHandling, TurnCoverage, Scale, MusicGenerationMode, LiveMusicPlaybackControl, HttpResponse, GenerateContentResponsePromptFeedback, GenerateContentResponseUsageMetadata, GenerateContentResponse, EmbedContentResponse, GenerateImagesResponse, EditImageResponse, UpscaleImageResponse, RecontextImageResponse, SegmentImageResponse, ListModelsResponse, DeleteModelResponse, CountTokensResponse, ComputeTokensResponse, GenerateVideosOperation, ListTuningJobsResponse, CancelTuningJobResponse, ValidateRewardResponse, DeleteCachedContentResponse, ListCachedContentsResponse, ListDocumentsResponse, ListFileSearchStoresResponse, UploadToFileSearchStoreResumableResponse, ImportFileOperation, ListFilesResponse, CreateFileResponse, DeleteFileResponse, RegisterFilesResponse, ListBatchJobsResponse, LiveServerMessage, LiveMusicServerMessage, UploadToFileSearchStoreOperation, PagedItem, Pager, Batches, Caches, Chats, Chat, ApiError, ContinuationInterruptedError, Files$1, CONTENT_TYPE_HEADER, SERVER_TIMEOUT_HEADER, USER_AGENT_HEADER, GOOGLE_API_CLIENT_HEADER, SDK_VERSION, LIBRARY_LABEL, VERTEX_AI_API_DEFAULT_VERSION, GOOGLE_AI_API_DEFAULT_VERSION, MULTI_REGIONAL_LOCATIONS, UNDICI_GLOBAL_DISPATCHER_SYMBOL$1, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_INITIAL_DELAY, DEFAULT_RETRY_MAX_DELAY, DEFAULT_RETRY_EXP_BASE, DEFAULT_RETRY_JITTER, DEFAULT_RETRY_HTTP_STATUS_CODES, ApiClient, MCP_LABEL, hasMcpToolUsageFromMcpToTool, McpCallableTool, LiveMusic, LiveMusicSession, FUNCTION_RESPONSE_REQUIRES_ID, Live, defaultLiveSendClientContentParamerters, Session, DEFAULT_MAX_REMOTE_CALLS, MAX_STREAM_RECONNECTS_WITHOUT_PROGRESS$1, StreamContinuation$1, Models, Operations, Tokens, Documents, FileSearchStores, MAX_STREAM_RECONNECTS_WITHOUT_PROGRESS, AUTO_CONTINUE_AND_BACKGROUND_ERROR, INCOMPLETE_CONTINUATION_WARNING, RESUMABLE_STREAM_HOP_STATUSES, NON_CONTENT_STREAM_EVENTS, USAGE_LIST_KEYS, incompleteContinuationWarned, ContinuationTimeoutError, CallDeadline, StreamContinuation2, hasOwn, ServerList, SDK_METADATA, envMemo, UNDICI_GLOBAL_DISPATCHER_SYMBOL, GoogleGenAISecurityProvider, GoogleGenAIAuthHook, HTTPClientError, UnexpectedClientError, InvalidRequestError, RequestAbortedError, RequestTimeoutError, ConnectionError, GoogleGenAiError, GeminiNextGenAPIClientError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, BadRequestError, AuthenticationError, PermissionDeniedError, NotFoundError, ConflictError, UnprocessableEntityError, RateLimitError, InternalServerError, HTTP_CLIENT_ERROR_NAMES, ReadableStreamBase, Stream, CR, LF, BOUNDARIES, MAX_BOUNDARY_LEN, DEFAULT_FETCHER, HTTPClient, mediaParamSeparator, codeRangeRE$1, SDKHooks, reservedEscapes, encodeForm, encodeSimple, encodeFormQuery, defaultBackoff, PermanentError, TemporaryError, codeRangeRE, gt, webWorkerLike, isBrowserLike, ClientSDK, jsonLikeContentTypeRE, jsonlLikeContentTypeRE, GoogleGenAiDefaultError, DEFAULT_CONTENT_TYPES, headerValRE, SecurityErrorCode, SecurityError, _a, APIPromise, Agents, Credentials, Files2, Internal, Environments, CancelInteractionByIdServerError, CancelInteractionByIdClientError, CreateInteractionServerError, CreateInteractionClientError, DeleteInteractionServerError, DeleteInteractionClientError, GetInteractionByIdServerError, GetInteractionByIdClientError, Interactions, Triggers, Voices, Webhooks, GoogleGenAI$1, LEGACY_LYRIA_MODELS, GeminiNextGenInteractions, GeminiNextGenAgents, GeminiNextGenWebhooks, GeminiNextGenTriggers, GeminiNextGenEnvironmentFiles, GeminiNextGenEnvironments, GeminiNextGenCredentials, GeminiNextGenVoices, Tunings, BrowserDownloader, MAX_CHUNK_SIZE, MAX_RETRY_COUNT, INITIAL_RETRY_DELAY_MS, DELAY_MULTIPLIER, X_GOOG_UPLOAD_STATUS_HEADER_FIELD, BrowserUploader, BrowserWebSocketFactory, BrowserWebSocket, GOOGLE_API_KEY_HEADER, WebAuth, LANGUAGE_LABEL_PREFIX, GoogleGenAI2;
 var init_web = __esm({
   "../node_modules/@google/genai/dist/web/index.mjs"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -26903,11 +26903,18 @@ var init_web = __esm({
 // ../cloudflare/geminiShared.ts
 function resolveTextModel(raw) {
   const name = String(raw || "").trim();
-  return ALLOWED_TEXT_MODELS.has(name) ? name : "gemini-helium";
+  if (ALLOWED_TEXT_MODELS.has(name)) return name;
+  if (/^gemini-[a-z0-9._-]+$/i.test(name)) return name;
+  return "gemini-helium";
 }
 function resolveTtsVoice(raw) {
   const voice = String(raw || "").trim();
   return ALLOWED_TTS_VOICES.has(voice) ? voice : "Kore";
+}
+function resolveGeminiApiKey(userApiKey, envApiKey) {
+  const userKey = String(userApiKey || "").trim();
+  if (userKey) return userKey;
+  return String(envApiKey || "").trim();
 }
 function createGeminiClients(apiKey) {
   const ai = new GoogleGenAI2({
@@ -26920,6 +26927,226 @@ function createGeminiClients(apiKey) {
     httpOptions: { headers: { "User-Agent": "aistudio-build" } }
   });
   return { ai, audioAi };
+}
+async function runGeminiJsonInteraction(apiKey, opts) {
+  const { ai } = createGeminiClients(apiKey);
+  const model = resolveTextModel(opts.model);
+  try {
+    const interaction = await ai.interactions.create({
+      model,
+      system_instruction: opts.systemInstruction,
+      input: opts.input,
+      response_format: {
+        type: "text",
+        mime_type: "application/json"
+      },
+      generation_config: {
+        thinking_level: opts.thinkingLevel || "low"
+      },
+      store: false
+    });
+    const raw = extractJsonText(interaction.output_text);
+    return JSON.parse(raw);
+  } catch (interactionErr) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: opts.input,
+        config: {
+          systemInstruction: opts.systemInstruction,
+          responseMimeType: "application/json"
+        }
+      });
+      const raw = extractJsonText(response.text);
+      return JSON.parse(raw);
+    } catch {
+      throw interactionErr;
+    }
+  }
+}
+function sseHeaders() {
+  return {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no"
+  };
+}
+function formatSseEvent(event, data) {
+  return `event: ${event}
+data: ${JSON.stringify(data)}
+
+`;
+}
+function createSseResponse(runner) {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let closed = false;
+      const emit2 = /* @__PURE__ */ __name((event, data) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+        } catch {
+          closed = true;
+        }
+      }, "emit");
+      try {
+        await runner(emit2);
+      } catch (err) {
+        emit2("error", { error: err?.message || "Terjadi kesalahan saat streaming AI." });
+      } finally {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+          }
+        }
+      }
+    }
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: sseHeaders()
+  });
+}
+async function runGeminiJsonStreamInteraction(apiKey, opts, emit2) {
+  const startedAt = Date.now();
+  const { ai } = createGeminiClients(apiKey);
+  const model = resolveTextModel(opts.model);
+  let fullText = "";
+  let chunks = 0;
+  emit2("status", {
+    stage: "connect",
+    message: `Menghubungi Gemini (${model}) dalam mode streaming...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  try {
+    const stream = await ai.interactions.create({
+      model,
+      system_instruction: opts.systemInstruction,
+      input: opts.input,
+      response_format: {
+        type: "text",
+        mime_type: "application/json"
+      },
+      generation_config: {
+        thinking_level: opts.thinkingLevel || "low"
+      },
+      stream: true,
+      store: false
+    });
+    for await (const event of stream) {
+      if (event?.event_type === "step.delta" && event?.delta?.type === "text" && event.delta.text) {
+        const piece = String(event.delta.text);
+        if (chunks === 0) {
+          emit2("status", {
+            stage: "streaming",
+            message: "Menerima stream token pertama dari Gemini...",
+            elapsedMs: Date.now() - startedAt
+          });
+        }
+        fullText += piece;
+        chunks += 1;
+        emit2("delta", {
+          text: piece,
+          chars: fullText.length,
+          chunks,
+          elapsedMs: Date.now() - startedAt
+        });
+      }
+    }
+  } catch (interactionErr) {
+    if (fullText.length > 0) throw interactionErr;
+    emit2("status", {
+      stage: "fallback",
+      message: "Beralih ke stream generateContent Gemini...",
+      elapsedMs: Date.now() - startedAt
+    });
+    const streamRes = await ai.models.generateContentStream({
+      model,
+      contents: opts.input,
+      config: {
+        systemInstruction: opts.systemInstruction,
+        responseMimeType: "application/json"
+      }
+    });
+    for await (const chunk of streamRes) {
+      const piece = typeof chunk?.text === "string" ? chunk.text : "";
+      if (!piece) continue;
+      if (chunks === 0) {
+        emit2("status", {
+          stage: "streaming",
+          message: "Menerima stream token pertama dari Gemini...",
+          elapsedMs: Date.now() - startedAt
+        });
+      }
+      fullText += piece;
+      chunks += 1;
+      emit2("delta", {
+        text: piece,
+        chars: fullText.length,
+        chunks,
+        elapsedMs: Date.now() - startedAt
+      });
+    }
+  }
+  emit2("status", {
+    stage: "parse",
+    message: `Memvalidasi JSON (${fullText.length} karakter, ${chunks} chunk)...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  const parsed = JSON.parse(extractJsonText(fullText));
+  return {
+    parsed,
+    rawText: fullText,
+    chunks,
+    elapsedMs: Date.now() - startedAt
+  };
+}
+async function runGeminiTtsInteraction(apiKey, opts) {
+  const clippedText = String(opts.text || "").trim().slice(0, 1200);
+  const voice = resolveTtsVoice(opts.voice);
+  const rawLang = String(opts.language || "id-ID").trim();
+  const language = rawLang.startsWith("en") ? "en-US" : "id-ID";
+  const style = String(opts.style || "").trim() || (language === "id-ID" ? "Ramah, jelas, antusias, seperti instruktur panduan aplikasi" : "Friendly, clear, articulate product guide");
+  const { audioAi } = createGeminiClients(apiKey);
+  const interaction = await audioAi.interactions.create({
+    model: "gemini-3.8-flash-lite-tts",
+    input: [
+      {
+        type: "text",
+        text: clippedText,
+        annotations: [
+          {
+            type: "speech_metadata",
+            style
+          }
+        ]
+      }
+    ],
+    response_format: { type: "audio" },
+    generation_config: {
+      speech_config: [
+        {
+          language,
+          voice
+        }
+      ]
+    },
+    store: false
+  });
+  const audio = interaction.output_audio;
+  if (!audio?.data) {
+    throw new Error("Respons audio Gemini kosong.");
+  }
+  return {
+    audio: audio.data,
+    mimeType: audio.mime_type || "audio/wav",
+    voice,
+    model: "gemini-3.8-flash-lite-tts"
+  };
 }
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -26951,10 +27178,35 @@ function extractJsonText(raw) {
   }
   return text;
 }
-var ALLOWED_TEXT_MODELS, ALLOWED_TTS_VOICES, COMPONENT_SYSTEM_INSTRUCTION, FLOW_SYSTEM_INSTRUCTION;
+function buildComponentUpdateUserPrompt(opts) {
+  const safeList = (Array.isArray(opts.components) ? opts.components : []).slice(0, 20).map((c, idx) => ({
+    targetKey: String(c?.targetKey || c?.id || `item-${idx}`),
+    ...c?.id ? { id: String(c.id) } : {},
+    name: String(c?.name || `Component ${idx + 1}`),
+    description: String(c?.description || ""),
+    icon: String(c?.icon || ""),
+    style: String(c?.style || ""),
+    state: c?.state && typeof c.state === "object" ? c.state : {},
+    ports: Array.isArray(c?.ports) ? c.ports : [],
+    template: String(c?.template || ""),
+    script: c?.script && typeof c.script === "object" ? c.script : { main: "function(data, scope, portId) { return data; }" }
+  }));
+  const langLabel = opts.language === "id" ? "Indonesian" : "English";
+  const structureNote = opts.preserveStructure !== false ? "Preserve existing component names, portId values, and port types unless the user explicitly asks to rename or alter them." : "You may rename components or adjust ports as needed to fulfill the request.";
+  return `Preferred language for names/descriptions/summary: ${langLabel}.
+Structure rule: ${structureNote}
+Total components to update: ${safeList.length}
+
+Existing component(s) JSON:
+${JSON.stringify(safeList, null, 2)}
+
+User update instruction:
+${opts.prompt}`;
+}
+var ALLOWED_TEXT_MODELS, ALLOWED_TTS_VOICES, COMPONENT_SYSTEM_INSTRUCTION, FLOW_SYSTEM_INSTRUCTION, COMPONENT_UPDATE_SYSTEM_INSTRUCTION;
 var init_geminiShared = __esm({
   "../cloudflare/geminiShared.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
@@ -26962,50 +27214,138 @@ var init_geminiShared = __esm({
     ALLOWED_TEXT_MODELS = /* @__PURE__ */ new Set([
       "gemini-helium",
       "gemini-3.5-flash-lite",
-      "gemini-4-hydrogen"
+      "gemini-4-hydrogen",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-pro",
+      "gemini-2.0-flash"
     ]);
     ALLOWED_TTS_VOICES = /* @__PURE__ */ new Set(["Kore", "Puck", "Charon", "Fenrir", "Zephyr"]);
     __name(resolveTextModel, "resolveTextModel");
     __name(resolveTtsVoice, "resolveTtsVoice");
+    __name(resolveGeminiApiKey, "resolveGeminiApiKey");
     __name(createGeminiClients, "createGeminiClients");
+    __name(runGeminiJsonInteraction, "runGeminiJsonInteraction");
+    __name(sseHeaders, "sseHeaders");
+    __name(formatSseEvent, "formatSseEvent");
+    __name(createSseResponse, "createSseResponse");
+    __name(runGeminiJsonStreamInteraction, "runGeminiJsonStreamInteraction");
+    __name(runGeminiTtsInteraction, "runGeminiTtsInteraction");
     __name(jsonResponse, "jsonResponse");
     __name(readJsonBody, "readJsonBody");
     __name(extractJsonText, "extractJsonText");
-    COMPONENT_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio component architect.
-Return STRICT JSON only (no markdown fences, no commentary outside JSON) following this schema:
+    COMPONENT_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Generate a STRICT JSON Object containing an ARRAY of polished, interactive, clickable Component Objects and an EXAMPLE usage flow.
+
+### 1. OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON.
+- Start immediately with { and end with }.
+- Do NOT use Markdown code fences (\`\`\`).
+- Do NOT add explanations or text before/after the JSON.
+- Every script handler MUST be a valid JavaScript function string (e.g. "function(data, scope, portId) { ... }"), NOT a raw JS arrow function literal.
+
+Schema:
 {
   "components": [
     {
-      "name": "Component Name",
-      "description": "Short description",
+      "name": "ComponentName",
+      "description": "Concise functional description",
       "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
-      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
       "style": "",
-      "state": { "value": 0 },
+      "state": { "count": 0 },
       "ports": [
-        { "x": -6, "y": 28, "type": "in", "portId": "port-0", "className": "bg-sky-500" },
-        { "x": 170, "y": 28, "type": "out", "portId": "port-1", "className": "bg-emerald-500" }
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
       ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden\\">...</div>",
       "script": {
-        "main": "function(data, scope, portId) { return data; }"
+        "main": "function(data, scope, portId) { ... }",
+        "onAction": "function(el) { ... }"
       }
     }
   ],
   "example": {
-    "title": "Demo Flow",
-    "description": "How to wire this component",
-    "nodes": [],
-    "connections": []
+    "title": "Example Usage",
+    "description": "Demonstrates the component logic clearly",
+    "flow": [
+      { "id": "demo-1", "type": "ComponentName", "position": { "x": 100, "y": 100 }, "state": { "count": 0 } },
+      { "id": "demo-2", "type": "debug-component", "position": { "x": 380, "y": 100 }, "state": {} }
+    ],
+    "connections": [
+      { "source": { "nodeId": "demo-1", "portId": "port-out" }, "target": { "nodeId": "demo-2", "portId": "port-0" } }
+    ]
   }
 }
 
-Rules:
-- Every icon MUST be a valid 24x24 SVG with width="24" height="24" viewBox="0 0 24 24".
-- Use plain inline HTML event handlers calling mip4U.global[this.closest('.cmp-ctr').id].FUNC_NAME(this).
-- Every script entry MUST be a valid JavaScript function string (e.g. "function(data, scope, portId) { ... }").
-- When pushing output downstream from an event or main(), call mip4U.global.executeFlow(scope.id, 'port-out-id', outputData).
-- Input ports go near x: -6 on the left; output ports go near the right edge matching the component width (e.g. w-44 is 176px, so x: 170). Vertically space multiple ports by at least 24px (e.g., y: 24, 52, 80).
-- Support rich data types in state where appropriate (strings, numbers, booleans, arrays, objects).`;
+### 2. ARCHITECTURE RULES (CRITICAL)
+
+**RULE A: UI & STYLING (Tailwind CSS)**
+- Use clean Tailwind CSS classes inside \`template\` with crisp light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
+- Keep components compact, readable, and visually polished (header bar + interactive body).
+- Use a valid 24x24 Lucide-style SVG for \`icon\`.
+- Stop pointer drag bubbling on interactive inputs/buttons only when helpful (do NOT break normal button clicks).
+
+**RULE B: SMART PIN (PORT) RULES**
+- **Flexible pins**: Design the exact \`in\` and \`out\` pins needed by the component \u2014 do NOT add pointless dummy pins.
+- **Default rule**: Any standard processing or interactive component should include **at least 1 \`in\` pin AND at least 1 \`out\` pin** (e.g. \`port-in\` and \`port-out\`).
+- **Exception**: Only omit \`in\` for pure trigger/source components (e.g. Button/Clock with 1+ \`out\` only), and only omit \`out\` for pure display/sink components (e.g. LED/Logger/Debug with 1+ \`in\` only). Never return 0 ports.
+- **Port Positioning (aligned to card width)**:
+  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\`.
+  - Output ports: match card right edge (\`w-40\`=160px \u2192 \`x: 154\`, \`w-44\`=176px \u2192 \`x: 170\`, \`w-48\`=192px \u2192 \`x: 186\`, \`w-52\`=208px \u2192 \`x: 202\`, \`w-56\`=224px \u2192 \`x: 218\`), \`className: "bg-teal-500"\`.
+  - Space multiple ports vertically by at least 26px (e.g., \`y: 44, 70, 96\`) so they never overlap the header or each other.
+  - Use clear, semantic \`portId\` values (\`port-in\`, \`port-reset\`, \`port-out\`, \`port-out-true\`, \`port-out-false\`).
+
+**RULE C: CLICKABLE INTERACTIVE EVENTS**
+- AQULAS does NOT support \`addEventListener\` or \`<script>\` tags inside \`template\`.
+- ALL buttons, toggles, sliders, selects, inputs, and clickable controls MUST use inline HTML attributes calling the node instance:
+  - Pattern: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)"\`
+  - Same for \`onchange\`, \`oninput\`, \`onkeydown\`, etc.
+- Inside custom event methods (\`function(el) { ... }\`):
+  - \`this\` is the node scope object (NOT a DOM element). Always use \`this.id\`, \`this.state\`, and \`this.element\`. NEVER call \`this.closest('.cmp-ctr')\` or unguarded \`el.closest('.cmp-ctr').id\` inside a script method, and never replace an ancestor's \`innerHTML\` before reading attributes from \`el\`.
+  - Update DOM safely (check element exists before writing \`innerText\`/\`value\`).
+  - Push output downstream using: \`mip4U.global.executeFlow(this.id, 'port-out', outputData)\`.
+
+**RULE D: SCRIPT & FLOW LOGIC**
+- \`script.main(data, scope, portId)\` is MANDATORY.
+  - Handle incoming data cleanly by checking \`portId\` when there are multiple input pins (e.g. \`if (portId === 'port-reset') { ... }\`).
+  - Guard DOM lookups with null checks (\`const el = scope.element?.querySelector('#display'); if (el) el.innerText = ...;\`).
+  - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (returning + calling executeFlow would double-fire outputs).
+  - Never leave placeholder code like \`return data;\` when the component is supposed to transform, display, filter, toggle, or emit events.
+
+### 3. GOLDEN EXAMPLE
+{
+  "components": [
+    {
+      "name": "SmartCounter",
+      "description": "Interactive counter with +1, Reset button, incoming pulse input, and live output",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><rect x=\\"3\\" y=\\"4\\" width=\\"18\\" height=\\"16\\" rx=\\"2\\"/><path d=\\"M8 12h4\\"/><path d=\\"M10 10v4\\"/><path d=\\"M16 10v4\\"/></svg>",
+      "style": "",
+      "state": { "count": 0, "step": 1 },
+      "ports": [
+        { "x": -6, "y": 48, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": -6, "y": 76, "type": "in", "portId": "port-reset", "className": "bg-rose-500" },
+        { "x": 170, "y": 60, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm flex flex-col overflow-hidden\\"><div class=\\"bg-indigo-600 text-white text-[11px] font-bold px-3 py-1.5 flex items-center justify-between\\"><span>Smart Counter</span><span class=\\"opacity-80 text-[10px]\\">+1</span></div><div class=\\"p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><span id=\\"display\\" class=\\"text-2xl font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums\\">0</span><div class=\\"flex items-center gap-1\\"><button type=\\"button\\" class=\\"px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].increment(this)\\">+</button><button type=\\"button\\" class=\\"px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs rounded-md font-bold cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].reset(this)\\">R</button></div></div></div></div>",
+      "script": {
+        "main": "function(data, scope, portId) { if (portId === 'port-reset') { scope.state.count = 0; } else if (data !== undefined && data !== null) { const inc = typeof data === 'number' ? data : Number(scope.state.step || 1); scope.state.count = (Number(scope.state.count) || 0) + (Number.isFinite(inc) ? inc : 1); } const disp = scope.element && scope.element.querySelector('#display'); if (disp) disp.innerText = scope.state.count; mip4U.global.executeFlow(scope.id, 'port-out', scope.state.count); }",
+        "increment": "function(el) { this.state.count = (Number(this.state.count) || 0) + (Number(this.state.step) || 1); const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = this.state.count; mip4U.global.executeFlow(this.id, 'port-out', this.state.count); }",
+        "reset": "function(el) { this.state.count = 0; const disp = this.element && this.element.querySelector('#display'); if (disp) disp.innerText = 0; mip4U.global.executeFlow(this.id, 'port-out', 0); }"
+      }
+    }
+  ],
+  "example": {
+    "title": "Smart Counter Demo",
+    "description": "Counts incoming pulses or direct button clicks and emits the total",
+    "flow": [
+      { "id": "ctr-1", "type": "SmartCounter", "position": { "x": 160, "y": 100 }, "state": { "count": 0, "step": 1 } },
+      { "id": "dbg-1", "type": "debug-component", "position": { "x": 420, "y": 100 }, "state": {} }
+    ],
+    "connections": [
+      { "source": { "nodeId": "ctr-1", "portId": "port-out" }, "target": { "nodeId": "dbg-1", "portId": "port-0" } }
+    ]
+  }
+}`;
     FLOW_SYSTEM_INSTRUCTION = `You are an expert AQULAS Flow Studio automation architect.
 Given a user's request and the list of available components (with their exact IDs and ports), design a complete, runnable AQULAS Flow!
 Return STRICT JSON only matching this schema:
@@ -27059,51 +27399,777 @@ Rules:
 - Lay out nodes neatly from left to right with ~260px horizontal spacing and ~150px vertical spacing so wires are crisp and non-overlapping.
 - Start x at 80 and y at 100.
 - Generate helpful tourSteps explaining how the flow works in the same language as the user's prompt.`;
+    COMPONENT_UPDATE_SYSTEM_INSTRUCTION = `You are the Lead Component Architect for 'AQULAS' (Qulas Flow Studio), a flow-based low-code visual engine.
+YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according to the user's instructions and return STRICT JSON ONLY.
+
+### 1. OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON starting with { and ending with }.
+- Do NOT use Markdown code fences.
+- Do NOT add explanations outside JSON.
+- Every script handler MUST be a valid JavaScript function string ("function(data, scope, portId) { ... }").
+
+Schema:
+{
+  "components": [
+    {
+      "targetKey": "EXACT targetKey copied from the input component",
+      "id": "EXACT id copied from input if provided",
+      "name": "ComponentName",
+      "description": "Concise functional description",
+      "icon": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"24\\" height=\\"24\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\">...</svg>",
+      "style": "",
+      "state": {},
+      "ports": [
+        { "x": -6, "y": 46, "type": "in", "portId": "port-in", "className": "bg-orange-500" },
+        { "x": 170, "y": 46, "type": "out", "portId": "port-out", "className": "bg-teal-500" }
+      ],
+      "template": "<div class=\\"w-44 ...\\">...</div>",
+      "script": {
+        "main": "function(data, scope, portId) { ... }"
+      }
+    }
+  ],
+  "summary": "Brief summary of changes applied"
+}
+
+### 2. UPDATE RULES (CRITICAL)
+- Return ALL provided components updated in place \u2014 keep the EXACT same count and copy each component's \`targetKey\` (and \`id\`) verbatim.
+- Preserve existing functionality, fields, and working handlers that the user did NOT ask to remove or change.
+- If the user asks to preserve structure, keep existing \`name\`, \`portId\` values, and port \`type\`s unchanged unless explicitly instructed otherwise.
+- Keep AQULAS rules strictly:
+  - Valid 24x24 Lucide-style SVG \`icon\`.
+  - Clean Tailwind CSS with light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
+  - Input ports at \`x: -6\`; output ports matching card width (\`w-40\`\u2192154, \`w-44\`\u2192170, \`w-48\`\u2192186, \`w-52\`\u2192202, \`w-56\`\u2192218); vertical spacing \u2265 26px.
+  - Inline HTML events only: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)"\`. Never use \`addEventListener\` or \`<script>\` tags inside \`template\`.
+  - \`script.main(data, scope, portId)\` is mandatory. Push outputs with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and do NOT double-fire by also returning the value.`;
+    __name(buildComponentUpdateUserPrompt, "buildComponentUpdateUserPrompt");
   }
 });
 
-// api/gemini/generate-component.ts
+// ../cloudflare/customProvider.ts
+function isValidSecretEnvName(raw) {
+  const name = String(raw || "").trim().toUpperCase();
+  if (!ENV_KEY_PATTERN.test(name)) return "";
+  if (BLOCKED_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) return "";
+  return name;
+}
+function isSafeProviderUrl(rawUrl, allowLocalhost = false) {
+  try {
+    const parsed = new URL(rawUrl);
+    const proto = parsed.protocol;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "metadata.google.internal" || host.endsWith(".internal")) return false;
+    if (host.startsWith("169.254.")) return false;
+    const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+    if (isLocal) return allowLocalhost && (proto === "http:" || proto === "https:");
+    if (proto !== "https:") return false;
+    if (/^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 32768;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+async function fetchWithTimeout(url, init, timeoutMs = 2e4) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(`Timeout setelah ${Math.round(timeoutMs / 1e3)} detik menunggu respons dari provider.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function buildProviderEndpoint(baseUrl, endpointPath) {
+  const cleanBase = String(baseUrl || "").trim().replace(/\/+$/, "");
+  const cleanPath = String(endpointPath || "").trim();
+  if (!cleanPath) return cleanBase;
+  return `${cleanBase}${cleanPath.startsWith("/") ? "" : "/"}${cleanPath}`;
+}
+function getSecretsStatus(env3, extraNames = []) {
+  const names = /* @__PURE__ */ new Set(["GEMINI_API_KEY", "KENARI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]);
+  for (const n of extraNames) {
+    const valid = isValidSecretEnvName(n);
+    if (valid) names.add(valid);
+  }
+  const out = {};
+  for (const name of names) {
+    out[name] = Boolean(env3[name] && String(env3[name]).trim().length > 0);
+  }
+  return out;
+}
+function resolveProviderAuthToken(apiKey, secretEnvName, env3) {
+  const directKey = String(apiKey || "").trim();
+  if (directKey) {
+    return { ok: true, token: directKey };
+  }
+  if (secretEnvName) {
+    const safeName = isValidSecretEnvName(secretEnvName);
+    if (!safeName) {
+      return {
+        ok: false,
+        status: 400,
+        error: "API Key belum diisi di Pengaturan AI Provider."
+      };
+    }
+    const envToken = env3[safeName];
+    if (!envToken || !String(envToken).trim()) {
+      return {
+        ok: false,
+        status: 400,
+        error: `API Key belum diisi di Pengaturan AI Provider (dan secret server ${safeName} belum dikonfigurasi).`
+      };
+    }
+    return { ok: true, token: String(envToken).trim() };
+  }
+  return { ok: true, token: "" };
+}
+async function proxyCustomTextCompletion(params, env3, allowLocalhost = false) {
+  const fullUrl = buildProviderEndpoint(params.baseUrl, params.endpointPath || "/chat/completions");
+  if (!isSafeProviderUrl(fullUrl, allowLocalhost)) {
+    return {
+      status: 400,
+      body: { error: "URL provider tidak valid. Gunakan HTTPS publik (atau localhost hanya di mode lokal)." }
+    };
+  }
+  const model = String(params.model || "").trim();
+  if (!model) {
+    return { status: 400, body: { error: "Nama model provider wajib diisi." } };
+  }
+  const headers = {
+    "Content-Type": "application/json"
+  };
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env3);
+  if (!authResolved.ok) {
+    return { status: authResolved.status, body: { error: authResolved.error } };
+  }
+  if (authResolved.token) {
+    const headerKey = String(params.authHeader || "Authorization").trim() || "Authorization";
+    const prefix = params.authPrefix === void 0 ? "Bearer " : String(params.authPrefix);
+    headers[headerKey] = `${prefix}${authResolved.token}`;
+  }
+  const payload = {
+    model,
+    messages: [
+      { role: "system", content: params.systemInstruction },
+      { role: "user", content: params.userPrompt }
+    ],
+    temperature: typeof params.temperature === "number" ? params.temperature : 0.6,
+    ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
+  };
+  let upstream;
+  try {
+    upstream = await fetchWithTimeout(fullUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    }, 3e4);
+  } catch (err) {
+    return {
+      status: /Timeout/i.test(err?.message || "") ? 504 : 502,
+      body: { error: `Gagal menghubungi provider (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+    };
+  }
+  const rawText = await upstream.text();
+  if (!upstream.ok) {
+    const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(rawText);
+    const errMsg = isCfDns ? `Provider upstream tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider error (${upstream.status}): ${rawText.slice(0, 320)}`;
+    return {
+      status: outStatus,
+      body: { error: errMsg }
+    };
+  }
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return { status: 502, body: { error: "Respons provider bukan JSON valid." } };
+  }
+  const content = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.candidates?.[0]?.content?.parts?.[0]?.text ?? data?.content ?? "";
+  return { status: 200, body: { text: typeof content === "string" ? content : JSON.stringify(content), rawModel: model } };
+}
+async function proxyCustomTextStream(params, env3, allowLocalhost, emit2) {
+  const startedAt = Date.now();
+  const fullUrl = buildProviderEndpoint(params.baseUrl, params.endpointPath || "/chat/completions");
+  if (!isSafeProviderUrl(fullUrl, allowLocalhost)) {
+    throw new Error("URL provider tidak valid. Gunakan HTTPS publik (atau localhost hanya di mode lokal).");
+  }
+  const model = String(params.model || "").trim();
+  if (!model) {
+    throw new Error("Nama model provider wajib diisi.");
+  }
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream, application/json"
+  };
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env3);
+  if (!authResolved.ok) {
+    throw new Error(authResolved.error);
+  }
+  if (authResolved.token) {
+    const headerKey = String(params.authHeader || "Authorization").trim() || "Authorization";
+    const prefix = params.authPrefix === void 0 ? "Bearer " : String(params.authPrefix);
+    headers[headerKey] = `${prefix}${authResolved.token}`;
+  }
+  const payload = {
+    model,
+    messages: [
+      { role: "system", content: params.systemInstruction },
+      { role: "user", content: params.userPrompt }
+    ],
+    temperature: typeof params.temperature === "number" ? params.temperature : 0.6,
+    ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {},
+    stream: true
+  };
+  emit2("status", {
+    stage: "connect",
+    message: `Menghubungi ${model} (${fullUrl})...`,
+    elapsedMs: Date.now() - startedAt
+  });
+  let upstream;
+  try {
+    upstream = await fetchWithTimeout(
+      fullUrl,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      },
+      6e4
+    );
+  } catch (err) {
+    throw new Error(`Gagal menghubungi provider (${fullUrl}): ${err?.message || "Network/DNS error"}`);
+  }
+  if (!upstream.ok) {
+    const rawText = await upstream.text().catch(() => "");
+    const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(rawText);
+    const errMsg = isCfDns ? `Provider upstream tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider error (${upstream.status}): ${rawText.slice(0, 320)}`;
+    throw new Error(errMsg);
+  }
+  const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("text/event-stream") || !upstream.body) {
+    const rawText = await upstream.text();
+    let content = "";
+    try {
+      const data = JSON.parse(rawText);
+      const extracted = data?.choices?.[0]?.message?.content ?? data?.output_text ?? data?.candidates?.[0]?.content?.parts?.[0]?.text ?? data?.content ?? "";
+      content = typeof extracted === "string" ? extracted : JSON.stringify(extracted);
+    } catch {
+      throw new Error("Respons provider bukan JSON/SSE valid.");
+    }
+    emit2("status", {
+      stage: "fallback",
+      message: "Provider mengembalikan respons JSON penuh (non-stream).",
+      elapsedMs: Date.now() - startedAt
+    });
+    if (content) {
+      emit2("delta", {
+        text: content,
+        chars: content.length,
+        chunks: 1,
+        elapsedMs: Date.now() - startedAt
+      });
+    }
+    return { rawText: content, chunks: content ? 1 : 0, elapsedMs: Date.now() - startedAt, streamed: false };
+  }
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+  let chunks = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith("data:")) continue;
+      const payloadStr = trimmed.slice(5).trim();
+      if (!payloadStr || payloadStr === "[DONE]") continue;
+      try {
+        const evt = JSON.parse(payloadStr);
+        const piece = evt?.choices?.[0]?.delta?.content ?? evt?.choices?.[0]?.message?.content ?? evt?.delta?.text ?? evt?.candidates?.[0]?.content?.parts?.[0]?.text ?? evt?.output_text ?? "";
+        if (piece && typeof piece === "string") {
+          if (chunks === 0) {
+            emit2("status", {
+              stage: "streaming",
+              message: `Menerima stream token pertama dari ${model}...`,
+              elapsedMs: Date.now() - startedAt
+            });
+          }
+          fullText += piece;
+          chunks += 1;
+          emit2("delta", {
+            text: piece,
+            chars: fullText.length,
+            chunks,
+            elapsedMs: Date.now() - startedAt
+          });
+        }
+      } catch {
+      }
+    }
+  }
+  return { rawText: fullText, chunks, elapsedMs: Date.now() - startedAt, streamed: true };
+}
+async function proxyCustomTts(params, env3, allowLocalhost = false) {
+  const fullUrl = buildProviderEndpoint(params.baseUrl, params.endpointPath || "/audio/speech");
+  if (!isSafeProviderUrl(fullUrl, allowLocalhost)) {
+    return {
+      status: 400,
+      body: { error: "URL provider TTS tidak valid. Gunakan HTTPS publik (atau localhost hanya di mode lokal)." }
+    };
+  }
+  const text = String(params.text || "").trim().slice(0, 1200);
+  if (!text) {
+    return { status: 400, body: { error: "Teks TTS tidak boleh kosong." } };
+  }
+  const headers = {
+    "Content-Type": "application/json"
+  };
+  const authResolved = resolveProviderAuthToken(params.apiKey, params.secretEnvName, env3);
+  if (!authResolved.ok) {
+    return { status: authResolved.status, body: { error: authResolved.error } };
+  }
+  if (authResolved.token) {
+    const headerKey = String(params.authHeader || "Authorization").trim() || "Authorization";
+    const prefix = params.authPrefix === void 0 ? "Bearer " : String(params.authPrefix);
+    headers[headerKey] = `${prefix}${authResolved.token}`;
+  }
+  const modelStr = String(params.model || "").trim();
+  const inferredDefaultFormat = /gemini.*tts/i.test(modelStr) ? "wav" : "mp3";
+  let chosenFormat = String(params.responseFormat || inferredDefaultFormat).trim().toLowerCase() || inferredDefaultFormat;
+  const formatMimeMap = {
+    wav: "audio/wav",
+    mp3: "audio/mpeg",
+    mpeg: "audio/mpeg",
+    opus: "audio/opus",
+    ogg: "audio/ogg",
+    flac: "audio/flac",
+    aac: "audio/aac",
+    pcm: "audio/L16;rate=24000;channels=1"
+  };
+  const sendTtsRequest = /* @__PURE__ */ __name(async (fmt) => {
+    const payload = {
+      input: text,
+      ...modelStr ? { model: modelStr } : {},
+      ...params.voice ? { voice: String(params.voice).trim() } : {},
+      response_format: fmt,
+      ...typeof params.speed === "number" ? { speed: Math.max(0.5, Math.min(2, params.speed)) } : {},
+      ...params.extraBody && typeof params.extraBody === "object" ? params.extraBody : {}
+    };
+    return fetchWithTimeout(fullUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    }, 2e4);
+  }, "sendTtsRequest");
+  let upstream;
+  try {
+    upstream = await sendTtsRequest(chosenFormat);
+  } catch (err) {
+    return {
+      status: 502,
+      body: { error: `Gagal menghubungi provider TTS (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+    };
+  }
+  if (!upstream.ok) {
+    const errText = await upstream.text();
+    if (upstream.status === 400 && /response_format/i.test(errText)) {
+      const match3 = errText.match(/choose one of:\s*([a-z0-9,\s]+)/i);
+      const allowed = match3 ? match3[1].split(",").map((s) => s.trim().toLowerCase()).filter((s) => Boolean(formatMimeMap[s])) : [];
+      const fallbackFmt = allowed[0] || (chosenFormat !== "wav" ? "wav" : "");
+      if (fallbackFmt && fallbackFmt !== chosenFormat) {
+        chosenFormat = fallbackFmt;
+        try {
+          upstream = await sendTtsRequest(chosenFormat);
+        } catch (err) {
+          return {
+            status: 502,
+            body: { error: `Gagal menghubungi provider TTS (${fullUrl}): ${err?.message || "Network/DNS error"}` }
+          };
+        }
+      } else {
+        return {
+          status: 400,
+          body: { error: `Provider TTS error (400): ${errText.slice(0, 320)}` }
+        };
+      }
+    } else {
+      const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+      const isCfDns = upstream.status === 530 || /error code:\s*(1016|1033)/i.test(errText);
+      const errMsg = isCfDns ? `Provider TTS tidak dapat dijangkau (530 / Origin DNS Error) di ${fullUrl}. Periksa kembali Base URL provider Anda.` : `Provider TTS error (${upstream.status}): ${errText.slice(0, 320)}`;
+      return {
+        status: outStatus,
+        body: { error: errMsg }
+      };
+    }
+  }
+  if (!upstream.ok) {
+    const retryErrText = await upstream.text();
+    const outStatus = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+    return {
+      status: outStatus,
+      body: { error: `Provider TTS error (${upstream.status}): ${retryErrText.slice(0, 320)}` }
+    };
+  }
+  const fallbackMime = formatMimeMap[chosenFormat] || "audio/wav";
+  const rawCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const contentType = rawCt && rawCt !== "application/octet-stream" ? rawCt : fallbackMime;
+  if (contentType.includes("application/json")) {
+    const json2 = await upstream.json();
+    let audioBase64 = String(json2?.audio || json2?.data || json2?.audio_base64 || "").trim();
+    if (!audioBase64) {
+      return { status: 502, body: { error: "Respons JSON provider TTS tidak berisi data audio base64." } };
+    }
+    let resolvedMime = String(json2?.mimeType || json2?.mime_type || fallbackMime).trim();
+    const dataUriMatch = audioBase64.match(/^data:([^;]+);base64,(.+)$/s);
+    if (dataUriMatch) {
+      resolvedMime = dataUriMatch[1].trim() || resolvedMime;
+      audioBase64 = dataUriMatch[2].trim();
+    }
+    return {
+      status: 200,
+      body: {
+        audio: audioBase64,
+        mimeType: resolvedMime || fallbackMime,
+        voice: params.voice || "",
+        model: modelStr || "custom-tts",
+        responseFormat: chosenFormat
+      }
+    };
+  }
+  const buffer = await upstream.arrayBuffer();
+  if (!buffer || buffer.byteLength === 0) {
+    return { status: 502, body: { error: `Provider TTS mengembalikan audio kosong (${chosenFormat}).` } };
+  }
+  return {
+    status: 200,
+    body: {
+      audio: arrayBufferToBase64(buffer),
+      mimeType: contentType,
+      voice: params.voice || "",
+      model: modelStr || "custom-tts",
+      responseFormat: chosenFormat
+    }
+  };
+}
+var ENV_KEY_PATTERN, BLOCKED_ENV_PREFIXES;
+var init_customProvider = __esm({
+  "../cloudflare/customProvider.ts"() {
+    init_functionsRoutes_0_2637049531000861();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+    init_performance2();
+    ENV_KEY_PATTERN = /^[A-Z][A-Z0-9_]{1,40}_(API_KEY|KEY|TOKEN)$/;
+    BLOCKED_ENV_PREFIXES = [
+      "FIREBASE_",
+      "PRIVATE_",
+      "AWS_",
+      "JWT_",
+      "SESSION_",
+      "ADMIN_",
+      "DB_",
+      "DATABASE_",
+      "CLOUDFLARE_",
+      "OAUTH_",
+      "SMTP_",
+      "STRIPE_",
+      "GOOGLE_APPLICATION_"
+    ];
+    __name(isValidSecretEnvName, "isValidSecretEnvName");
+    __name(isSafeProviderUrl, "isSafeProviderUrl");
+    __name(arrayBufferToBase64, "arrayBufferToBase64");
+    __name(fetchWithTimeout, "fetchWithTimeout");
+    __name(buildProviderEndpoint, "buildProviderEndpoint");
+    __name(getSecretsStatus, "getSecretsStatus");
+    __name(resolveProviderAuthToken, "resolveProviderAuthToken");
+    __name(proxyCustomTextCompletion, "proxyCustomTextCompletion");
+    __name(proxyCustomTextStream, "proxyCustomTextStream");
+    __name(proxyCustomTts, "proxyCustomTts");
+  }
+});
+
+// api/ai/custom-text.ts
 var onRequestPost;
-var init_generate_component = __esm({
-  "api/gemini/generate-component.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+var init_custom_text = __esm({
+  "api/ai/custom-text.ts"() {
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
     init_geminiShared();
+    init_customProvider();
     onRequestPost = /* @__PURE__ */ __name(async (context2) => {
       try {
         const body = await readJsonBody(context2.request);
+        const mode = String(body?.mode || "component");
         const prompt = String(body?.prompt || "").trim();
         const language = String(body?.language || "id").trim();
-        if (!prompt) {
+        const provider = body?.provider || {};
+        const wantsStream = Boolean(body?.stream) && mode !== "test";
+        if (!prompt && mode !== "test") {
           return jsonResponse({ error: "Prompt tidak boleh kosong." }, 400);
         }
-        const apiKey = context2.env.GEMINI_API_KEY;
+        let systemInstruction = COMPONENT_SYSTEM_INSTRUCTION;
+        let userPrompt = `Preferred language: ${language === "id" ? "Indonesian" : "English"}.
+User request: ${prompt}`;
+        if (mode === "test") {
+          systemInstruction = 'Reply strictly with JSON: {"ok":true,"message":"connected"}';
+          userPrompt = "Ping";
+        } else if (mode === "update_component") {
+          if (!Array.isArray(body?.components) || body.components.length === 0) {
+            return jsonResponse({ error: "Tidak ada komponen yang dipilih untuk diperbarui." }, 400);
+          }
+          systemInstruction = COMPONENT_UPDATE_SYSTEM_INSTRUCTION;
+          userPrompt = buildComponentUpdateUserPrompt({
+            prompt,
+            language,
+            components: body.components,
+            preserveStructure: body?.preserveStructure !== false
+          });
+        } else if (mode === "flow") {
+          const palette = Array.isArray(body?.palette) ? body.palette.slice(0, 80) : [];
+          const paletteSummary = palette.map((c) => ({
+            id: c.id,
+            name: c.name,
+            ports: Array.isArray(c.ports) ? c.ports.map((p, idx) => ({ portId: p.portId || `port-${idx}`, type: p.type })) : [],
+            stateKeys: c.state && typeof c.state === "object" ? Object.keys(c.state) : []
+          }));
+          systemInstruction = FLOW_SYSTEM_INSTRUCTION;
+          userPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
+
+Available palette components:
+${JSON.stringify(paletteSummary, null, 2)}
+
+User request: ${prompt}`;
+        } else if (mode === "tour_script") {
+          systemInstruction = 'Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step). Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] }.';
+          userPrompt = `Language: ${language === "id" ? "Indonesian" : "English"}
+Component: ${body?.componentName || ""}
+Description: ${body?.description || ""}
+Recorded actions:
+${JSON.stringify(body?.steps || [], null, 2)}`;
+        }
+        if (wantsStream) {
+          return createSseResponse(async (emit2) => {
+            const result2 = await proxyCustomTextStream(
+              {
+                baseUrl: provider.baseUrl,
+                endpointPath: provider.endpointPath || "/chat/completions",
+                model: provider.model,
+                apiKey: provider.apiKey || body?.apiKey || "",
+                secretEnvName: provider.secretEnvName || "",
+                systemInstruction,
+                userPrompt,
+                temperature: typeof provider.temperature === "number" ? provider.temperature : 0.6,
+                extraBody: provider.extraBody,
+                authHeader: provider.authHeader,
+                authPrefix: provider.authPrefix
+              },
+              context2.env,
+              false,
+              emit2
+            );
+            emit2("status", {
+              stage: "parse",
+              message: `Memvalidasi JSON (${result2.rawText.length} karakter, ${result2.chunks} chunk)...`,
+              elapsedMs: result2.elapsedMs
+            });
+            const parsed2 = JSON.parse(extractJsonText(result2.rawText));
+            emit2("done", {
+              data: parsed2,
+              chars: result2.rawText.length,
+              chunks: result2.chunks,
+              elapsedMs: result2.elapsedMs
+            });
+          });
+        }
+        const result = await proxyCustomTextCompletion(
+          {
+            baseUrl: provider.baseUrl,
+            endpointPath: provider.endpointPath || "/chat/completions",
+            model: provider.model,
+            apiKey: provider.apiKey || body?.apiKey || "",
+            secretEnvName: provider.secretEnvName || "",
+            systemInstruction,
+            userPrompt,
+            temperature: typeof provider.temperature === "number" ? provider.temperature : 0.6,
+            extraBody: provider.extraBody,
+            authHeader: provider.authHeader,
+            authPrefix: provider.authPrefix
+          },
+          context2.env,
+          false
+        );
+        if (result.status !== 200) {
+          return jsonResponse(result.body, result.status);
+        }
+        if (mode === "test") {
+          return jsonResponse({ ok: true, model: result.body.rawModel, sample: String(result.body.text || "").slice(0, 120) });
+        }
+        const parsed = JSON.parse(extractJsonText(result.body.text));
+        return jsonResponse(parsed);
+      } catch (error3) {
+        console.error("[Custom AI Text Error]", error3);
+        return jsonResponse({ error: error3?.message || "Gagal memproses respons JSON dari provider." }, 500);
+      }
+    }, "onRequestPost");
+  }
+});
+
+// api/ai/custom-tts.ts
+var onRequestPost2;
+var init_custom_tts = __esm({
+  "api/ai/custom-tts.ts"() {
+    init_functionsRoutes_0_2637049531000861();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+    init_performance2();
+    init_geminiShared();
+    init_customProvider();
+    onRequestPost2 = /* @__PURE__ */ __name(async (context2) => {
+      try {
+        const body = await readJsonBody(context2.request);
+        const provider = body?.provider || {};
+        const result = await proxyCustomTts(
+          {
+            baseUrl: provider.baseUrl,
+            endpointPath: provider.endpointPath || "/audio/speech",
+            model: provider.model,
+            voice: body?.voice || provider.voice,
+            text: body?.text,
+            language: body?.language || provider.language,
+            speed: typeof body?.speed === "number" ? body.speed : provider.speed,
+            responseFormat: provider.responseFormat || void 0,
+            apiKey: provider.apiKey || body?.apiKey || "",
+            secretEnvName: provider.secretEnvName || "",
+            extraBody: provider.extraBody,
+            authHeader: provider.authHeader,
+            authPrefix: provider.authPrefix
+          },
+          context2.env,
+          false
+        );
+        return jsonResponse(result.body, result.status);
+      } catch (error3) {
+        console.error("[Custom AI TTS Error]", error3);
+        return jsonResponse({ error: error3?.message || "Gagal menghasilkan suara dari provider TTS." }, 500);
+      }
+    }, "onRequestPost");
+  }
+});
+
+// api/ai/secrets-status.ts
+var onRequestGet;
+var init_secrets_status = __esm({
+  "api/ai/secrets-status.ts"() {
+    init_functionsRoutes_0_2637049531000861();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+    init_performance2();
+    init_geminiShared();
+    init_customProvider();
+    onRequestGet = /* @__PURE__ */ __name(async (context2) => {
+      const url = new URL(context2.request.url);
+      const extra = (url.searchParams.get("keys") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12);
+      return jsonResponse({ secrets: getSecretsStatus(context2.env, extra) });
+    }, "onRequestGet");
+  }
+});
+
+// api/gemini/generate-component.ts
+var onRequestPost3;
+var init_generate_component = __esm({
+  "api/gemini/generate-component.ts"() {
+    init_functionsRoutes_0_2637049531000861();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+    init_performance2();
+    init_geminiShared();
+    onRequestPost3 = /* @__PURE__ */ __name(async (context2) => {
+      try {
+        const body = await readJsonBody(context2.request);
+        const mode = String(body?.mode || "component");
+        const prompt = String(body?.prompt || "").trim();
+        const language = String(body?.language || "id").trim();
+        const wantsStream = Boolean(body?.stream) && mode !== "test";
+        if (!prompt && mode !== "test") {
+          return jsonResponse({ error: "Prompt tidak boleh kosong." }, 400);
+        }
+        const apiKey = resolveGeminiApiKey(body?.apiKey, context2.env.GEMINI_API_KEY);
         if (!apiKey) {
           return jsonResponse(
-            { error: "GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables." },
-            500
+            { error: "API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider." },
+            401
           );
         }
-        const { ai } = createGeminiClients(apiKey);
         const model = resolveTextModel(body?.model);
-        const interaction = await ai.interactions.create({
+        if (mode === "test") {
+          const parsed2 = await runGeminiJsonInteraction(apiKey, {
+            model,
+            systemInstruction: 'Reply strictly with JSON: {"ok":true,"message":"connected"}',
+            input: "Ping",
+            thinkingLevel: "minimal"
+          });
+          return jsonResponse({ ok: true, model, sample: JSON.stringify(parsed2).slice(0, 120) });
+        }
+        const isUpdate = mode === "update_component";
+        if (isUpdate && (!Array.isArray(body?.components) || body.components.length === 0)) {
+          return jsonResponse({ error: "Tidak ada komponen yang dipilih untuk diperbarui." }, 400);
+        }
+        const systemInstruction = isUpdate ? COMPONENT_UPDATE_SYSTEM_INSTRUCTION : COMPONENT_SYSTEM_INSTRUCTION;
+        const inputPrompt = isUpdate ? buildComponentUpdateUserPrompt({
+          prompt,
+          language,
+          components: body.components,
+          preserveStructure: body?.preserveStructure !== false
+        }) : `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.
+User request: ${prompt}`;
+        if (wantsStream) {
+          return createSseResponse(async (emit2) => {
+            const result = await runGeminiJsonStreamInteraction(
+              apiKey,
+              {
+                model,
+                systemInstruction,
+                input: inputPrompt,
+                thinkingLevel: "low"
+              },
+              emit2
+            );
+            emit2("done", {
+              data: result.parsed,
+              chars: result.rawText.length,
+              chunks: result.chunks,
+              elapsedMs: result.elapsedMs
+            });
+          });
+        }
+        const parsed = await runGeminiJsonInteraction(apiKey, {
           model,
-          system_instruction: COMPONENT_SYSTEM_INSTRUCTION,
-          input: `Preferred language for names/descriptions: ${language === "id" ? "Indonesian" : "English"}.
-User request: ${prompt}`,
-          response_format: {
-            type: "text",
-            mime_type: "application/json"
-          },
-          generation_config: {
-            thinking_level: "low"
-          },
-          store: false
+          systemInstruction,
+          input: inputPrompt,
+          thinkingLevel: "low"
         });
-        const raw = extractJsonText(interaction.output_text);
-        const parsed = JSON.parse(raw);
         return jsonResponse(parsed);
       } catch (error3) {
         console.error("[AI Component Error]", error3);
@@ -27117,28 +28183,29 @@ User request: ${prompt}`,
 });
 
 // api/gemini/generate-flow.ts
-var onRequestPost2;
+var onRequestPost4;
 var init_generate_flow = __esm({
   "api/gemini/generate-flow.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
     init_geminiShared();
-    onRequestPost2 = /* @__PURE__ */ __name(async (context2) => {
+    onRequestPost4 = /* @__PURE__ */ __name(async (context2) => {
       try {
         const body = await readJsonBody(context2.request);
         const prompt = String(body?.prompt || "").trim();
         const palette = Array.isArray(body?.palette) ? body.palette.slice(0, 80) : [];
         const language = String(body?.language || "id").trim();
+        const wantsStream = Boolean(body?.stream);
         if (!prompt) {
           return jsonResponse({ error: "Deskripsi flow tidak boleh kosong." }, 400);
         }
-        const apiKey = context2.env.GEMINI_API_KEY;
+        const apiKey = resolveGeminiApiKey(body?.apiKey, context2.env.GEMINI_API_KEY);
         if (!apiKey) {
           return jsonResponse(
-            { error: "GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables." },
-            500
+            { error: "API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider." },
+            401
           );
         }
         const paletteSummary = palette.map((c) => ({
@@ -27150,28 +28217,39 @@ var init_generate_flow = __esm({
           })) : [],
           stateKeys: c.state && typeof c.state === "object" ? Object.keys(c.state) : []
         }));
-        const { ai } = createGeminiClients(apiKey);
         const model = resolveTextModel(body?.model);
-        const interaction = await ai.interactions.create({
-          model,
-          system_instruction: FLOW_SYSTEM_INSTRUCTION,
-          input: `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
+        const inputPrompt = `Preferred language for title, description, and tourSteps: ${language === "id" ? "Indonesian" : "English"}.
 
 Available palette components:
 ${JSON.stringify(paletteSummary, null, 2)}
 
-User request: ${prompt}`,
-          response_format: {
-            type: "text",
-            mime_type: "application/json"
-          },
-          generation_config: {
-            thinking_level: "low"
-          },
-          store: false
+User request: ${prompt}`;
+        if (wantsStream) {
+          return createSseResponse(async (emit2) => {
+            const result = await runGeminiJsonStreamInteraction(
+              apiKey,
+              {
+                model,
+                systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+                input: inputPrompt,
+                thinkingLevel: "low"
+              },
+              emit2
+            );
+            emit2("done", {
+              data: result.parsed,
+              chars: result.rawText.length,
+              chunks: result.chunks,
+              elapsedMs: result.elapsedMs
+            });
+          });
+        }
+        const parsed = await runGeminiJsonInteraction(apiKey, {
+          model,
+          systemInstruction: FLOW_SYSTEM_INSTRUCTION,
+          input: inputPrompt,
+          thinkingLevel: "low"
         });
-        const raw = extractJsonText(interaction.output_text);
-        const parsed = JSON.parse(raw);
         return jsonResponse(parsed);
       } catch (error3) {
         console.error("[AI Flow Error]", error3);
@@ -27185,48 +28263,38 @@ User request: ${prompt}`,
 });
 
 // api/gemini/generate-tour-script.ts
-var onRequestPost3;
+var onRequestPost5;
 var init_generate_tour_script = __esm({
   "api/gemini/generate-tour-script.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
     init_geminiShared();
-    onRequestPost3 = /* @__PURE__ */ __name(async (context2) => {
+    onRequestPost5 = /* @__PURE__ */ __name(async (context2) => {
       try {
         const body = await readJsonBody(context2.request);
         const componentName = String(body?.componentName || "").trim();
         const description = String(body?.description || "").trim();
         const steps = Array.isArray(body?.steps) ? body.steps.slice(0, 30) : [];
         const language = String(body?.language || "id").trim();
-        const apiKey = context2.env.GEMINI_API_KEY;
+        const apiKey = resolveGeminiApiKey(body?.apiKey, context2.env.GEMINI_API_KEY);
         if (!apiKey) {
           return jsonResponse(
-            { error: "GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables." },
-            500
+            { error: "API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider." },
+            401
           );
         }
-        const { ai } = createGeminiClients(apiKey);
-        const interaction = await ai.interactions.create({
-          model: "gemini-helium",
-          system_instruction: `Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step) for a visual flow editor guide. Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] } with the exact same number of steps as provided.`,
+        const parsed = await runGeminiJsonInteraction(apiKey, {
+          model: resolveTextModel(body?.model || "gemini-helium"),
+          systemInstruction: `Write natural, friendly, concise spoken tour narration scripts (1-2 short sentences per step) for a visual flow editor guide. Return STRICT JSON: { "title": "...", "steps": [ { "narration": "..." } ] } with the exact same number of steps as provided.`,
           input: `Language: ${language === "id" ? "Indonesian" : "English"}
 Component: ${componentName}
 Description: ${description}
 Recorded actions:
 ${JSON.stringify(steps, null, 2)}`,
-          response_format: {
-            type: "text",
-            mime_type: "application/json"
-          },
-          generation_config: {
-            thinking_level: "minimal"
-          },
-          store: false
+          thinkingLevel: "minimal"
         });
-        const raw = extractJsonText(interaction.output_text);
-        const parsed = JSON.parse(raw);
         return jsonResponse(parsed);
       } catch (error3) {
         console.error("[AI Tour Script Error]", error3);
@@ -27240,69 +28308,35 @@ ${JSON.stringify(steps, null, 2)}`,
 });
 
 // api/gemini/tts.ts
-var onRequestPost4;
+var onRequestPost6;
 var init_tts = __esm({
   "api/gemini/tts.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
     init_geminiShared();
-    onRequestPost4 = /* @__PURE__ */ __name(async (context2) => {
+    onRequestPost6 = /* @__PURE__ */ __name(async (context2) => {
       try {
         const body = await readJsonBody(context2.request);
         const text = String(body?.text || "").trim();
         if (!text) {
           return jsonResponse({ error: "Teks TTS tidak boleh kosong." }, 400);
         }
-        const apiKey = context2.env.GEMINI_API_KEY;
+        const apiKey = resolveGeminiApiKey(body?.apiKey, context2.env.GEMINI_API_KEY);
         if (!apiKey) {
           return jsonResponse(
-            { error: "GEMINI_API_KEY belum dikonfigurasi di Cloudflare Pages Environment Variables." },
-            500
+            { error: "API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider." },
+            401
           );
         }
-        const clippedText = text.slice(0, 1200);
-        const voice = resolveTtsVoice(body?.voice);
-        const rawLang = String(body?.language || "id-ID").trim();
-        const language = rawLang.startsWith("en") ? "en-US" : "id-ID";
-        const style = String(body?.style || "").trim() || (language === "id-ID" ? "Ramah, jelas, antusias, seperti instruktur panduan aplikasi" : "Friendly, clear, articulate product guide");
-        const { audioAi } = createGeminiClients(apiKey);
-        const interaction = await audioAi.interactions.create({
-          model: "gemini-3.8-flash-lite-tts",
-          input: [
-            {
-              type: "text",
-              text: clippedText,
-              annotations: [
-                {
-                  type: "speech_metadata",
-                  style
-                }
-              ]
-            }
-          ],
-          response_format: { type: "audio" },
-          generation_config: {
-            speech_config: [
-              {
-                language,
-                voice
-              }
-            ]
-          },
-          store: false
+        const result = await runGeminiTtsInteraction(apiKey, {
+          text,
+          voice: body?.voice,
+          language: body?.language,
+          style: body?.style
         });
-        const audio = interaction.output_audio;
-        if (!audio?.data) {
-          return jsonResponse({ error: "Respons audio Gemini kosong." }, 502);
-        }
-        return jsonResponse({
-          audio: audio.data,
-          mimeType: audio.mime_type || "audio/wav",
-          voice,
-          model: "gemini-3.8-flash-lite-tts"
-        });
+        return jsonResponse(result);
       } catch (error3) {
         console.error("[AI TTS Error]", error3);
         return jsonResponse(
@@ -27315,24 +28349,27 @@ var init_tts = __esm({
 });
 
 // api/health.ts
-var onRequestGet;
+var onRequestGet2;
 var init_health = __esm({
   "api/health.ts"() {
-    init_functionsRoutes_0_7877470242653075();
+    init_functionsRoutes_0_2637049531000861();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
     init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
     init_performance2();
     init_geminiShared();
-    onRequestGet = /* @__PURE__ */ __name(() => {
+    onRequestGet2 = /* @__PURE__ */ __name(() => {
       return jsonResponse({ ok: true });
     }, "onRequestGet");
   }
 });
 
-// ../.wrangler/tmp/pages-hPWnzh/functionsRoutes-0.7877470242653075.mjs
+// ../.wrangler/tmp/pages-hWDNiT/functionsRoutes-0.2637049531000861.mjs
 var routes;
-var init_functionsRoutes_0_7877470242653075 = __esm({
-  "../.wrangler/tmp/pages-hPWnzh/functionsRoutes-0.7877470242653075.mjs"() {
+var init_functionsRoutes_0_2637049531000861 = __esm({
+  "../.wrangler/tmp/pages-hWDNiT/functionsRoutes-0.2637049531000861.mjs"() {
+    init_custom_text();
+    init_custom_tts();
+    init_secrets_status();
     init_generate_component();
     init_generate_flow();
     init_generate_tour_script();
@@ -27340,52 +28377,73 @@ var init_functionsRoutes_0_7877470242653075 = __esm({
     init_health();
     routes = [
       {
-        routePath: "/api/gemini/generate-component",
-        mountPath: "/api/gemini",
+        routePath: "/api/ai/custom-text",
+        mountPath: "/api/ai",
         method: "POST",
         middlewares: [],
         modules: [onRequestPost]
       },
       {
-        routePath: "/api/gemini/generate-flow",
-        mountPath: "/api/gemini",
+        routePath: "/api/ai/custom-tts",
+        mountPath: "/api/ai",
         method: "POST",
         middlewares: [],
         modules: [onRequestPost2]
       },
       {
-        routePath: "/api/gemini/generate-tour-script",
+        routePath: "/api/ai/secrets-status",
+        mountPath: "/api/ai",
+        method: "GET",
+        middlewares: [],
+        modules: [onRequestGet]
+      },
+      {
+        routePath: "/api/gemini/generate-component",
         mountPath: "/api/gemini",
         method: "POST",
         middlewares: [],
         modules: [onRequestPost3]
       },
       {
-        routePath: "/api/gemini/tts",
+        routePath: "/api/gemini/generate-flow",
         mountPath: "/api/gemini",
         method: "POST",
         middlewares: [],
         modules: [onRequestPost4]
       },
       {
+        routePath: "/api/gemini/generate-tour-script",
+        mountPath: "/api/gemini",
+        method: "POST",
+        middlewares: [],
+        modules: [onRequestPost5]
+      },
+      {
+        routePath: "/api/gemini/tts",
+        mountPath: "/api/gemini",
+        method: "POST",
+        middlewares: [],
+        modules: [onRequestPost6]
+      },
+      {
         routePath: "/api/health",
         mountPath: "/api",
         method: "GET",
         middlewares: [],
-        modules: [onRequestGet]
+        modules: [onRequestGet2]
       }
     ];
   }
 });
 
 // ../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/templates/pages-template-worker.ts
-init_functionsRoutes_0_7877470242653075();
+init_functionsRoutes_0_2637049531000861();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
 
 // ../../.nvm/versions/node/v22.23.2/lib/node_modules/wrangler/node_modules/path-to-regexp/dist.es2015/index.js
-init_functionsRoutes_0_7877470242653075();
+init_functionsRoutes_0_2637049531000861();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();

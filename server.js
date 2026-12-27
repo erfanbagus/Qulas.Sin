@@ -753,7 +753,7 @@ Schema:
   - Pattern: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)"\`
   - Same for \`onchange\`, \`oninput\`, \`onkeydown\`, etc.
 - Inside custom event methods (\`function(el) { ... }\`):
-  - \`this.id\` is the node ID, \`this.state\` is persistent state, \`this.element\` is the DOM root.
+  - \`this\` is the node scope object (NOT a DOM element). Always use \`this.id\`, \`this.state\`, and \`this.element\`. NEVER call \`this.closest('.cmp-ctr')\` or unguarded \`el.closest('.cmp-ctr').id\` inside a script method, and never replace an ancestor's \`innerHTML\` before reading attributes from \`el\`.
   - Update DOM safely (check element exists before writing \`innerText\`/\`value\`).
   - Push output downstream using: \`mip4U.global.executeFlow(this.id, 'port-out', outputData)\`.
 
@@ -1316,6 +1316,9 @@ ${JSON.stringify(req.body?.steps || [], null, 2)}`;
         const patched = result.code.replace(
           "transport.connect(createHMRHandler(handleMessage));",
           "/* HMR disabled in middlewareMode */"
+        ).replace(
+          'else throw new SendBeforeConnectError("send was called before connect");',
+          "else return;"
         );
         res.setHeader("Content-Type", "application/javascript; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");

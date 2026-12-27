@@ -2387,7 +2387,10 @@
       const scriptStr = {};
       if (src.script && typeof src.script === 'object') {
         Object.keys(src.script).forEach((k) => {
-          scriptStr[k] = typeof src.script[k] === 'function' ? src.script[k].toString() : String(src.script[k]);
+          const rawFn = typeof src.script[k] === 'function' ? src.script[k].toString() : String(src.script[k]);
+          scriptStr[k] = typeof window.__qsSanitizeCompScript === 'function'
+            ? window.__qsSanitizeCompScript(rawFn)
+            : rawFn;
         });
       }
       if (!scriptStr.main) scriptStr.main = 'function(data, scope, portId) { return data; }';
@@ -3378,7 +3381,7 @@ Schema:
 - SMART PINS: Include only the pins the component truly needs. Standard interactive/processing components MUST have at least 1 'in' AND 1 'out' pin. Pure trigger/source components may have only 'out'; pure display/sink components may have only 'in'. Never return 0 ports.
 - PIN POSITIONING: Input x: -6 (bg-orange-500). Output x matches card right edge (w-40->154, w-44->170, w-48->186, w-52->202, w-56->218) with bg-teal-500. Space y by at least 26px (e.g. 48, 76, 104).
 - CLICKABLE EVENTS: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput).
-- SCRIPT & LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) (and inside inline handlers use this.id / this.state / this.element). Do NOT both return a value from main AND call executeFlow.
+- SCRIPT & LOGIC: script.main(data, scope, portId) is MANDATORY. Check portId when multiple inputs exist. Guard DOM lookups with null checks. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) (and inside inline handlers use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id or unguarded el.closest('.cmp-ctr').id inside script methods, and never replace ancestor innerHTML before reading el). Do NOT both return a value from main AND call executeFlow.
 
 ### 3. GOLDEN EXAMPLE
 {
