@@ -593,6 +593,28 @@
     <div id="context-menu" role="menu"></div>
 
     <script type="module">
+        // --- 0. SAFE COMPONENT SCRIPT HELPERS (guards detached/null .closest('.cmp-ctr').id) ---
+        window.__qsResolveCmp = function (el, scopeObj, ctx) {
+            try {
+                if (el && typeof el.closest === 'function') {
+                    const found = el.closest('.cmp-ctr');
+                    if (found) return found;
+                }
+            } catch (e) {}
+            if (scopeObj && scopeObj.element) return scopeObj.element;
+            if (ctx && ctx.element) return ctx.element;
+            return null;
+        };
+        window.__qsSanitizeCompScript = function (fnStr) {
+            if (typeof fnStr !== 'string') return fnStr;
+            return fnStr.replace(
+                /mip4U\.global\[\s*([^\]\n]+?)\s*\]|(\b[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*)\.closest\(\s*(['"])\.cmp-ctr\3\s*\)/g,
+                function (match, bracketExpr, recv) {
+                    if (bracketExpr) return match;
+                    return 'window.__qsResolveCmp(' + recv + ',(function(){try{return scope}catch(_){return null}})(),this)';
+                }
+            );
+        };
         // --- 1. KONFIGURASI & HELPER AUTH ---
         // const GOOGLE_CLIENT_ID = "715609785846-hb5oaut07rs49dm1gaj1g8rmmpulqjv4.apps.googleusercontent.com"; // GANTI DENGAN ID ANDA
 
@@ -2409,7 +2431,7 @@
                                                             let fnStr = typeof sc.savedConfig.script[key] === 'string'
                                                                 ? sc.savedConfig.script[key]
                                                                 : sc.savedConfig.script[key].toString();
-                                                            hydratedScript[key] = eval("(" + fnStr + ")");
+                                                            hydratedScript[key] = eval("(" + window.__qsSanitizeCompScript(fnStr) + ")");
                                                         } catch (e) {
                                                             console.error("Error reviving bundled script:", sc.name, e);
                                                         }
@@ -2960,7 +2982,7 @@ Structure:
 2. **Output / Flow Trigger:**
    - NEVER return a value to output.
    - ALWAYS use: \`mip4U.global.executeFlow(scope.id, 'port-output-id', data)\`.
-   - Access ID inside custom functions via \`this.id\` or \`this.closest('.cmp-ctr').id\`.
+   - Access ID inside custom functions via \`this.id\` (NEVER \`this.closest('.cmp-ctr').id\`, because \`this\` is the node scope object, not a DOM element).
 
 ### 3. GOLDEN EXAMPLE
 Study this example carefully.
@@ -4288,12 +4310,24 @@ Study this example carefully.
                         mip.global[nodeId].element = node;
                         mip.global[nodeId].id = nodeId;
                         mip.global[nodeId].state = {};
-                        let nodeTemplate = initCmp.template;
+                        let nodeTemplate = String(initCmp.template || '');
+                        // Direct-bind inline handlers to this nodeId so detached/nested elements never read null.id
+                        nodeTemplate = nodeTemplate.replace(
+                            /mip4U\.global\[\s*(?:this|el|event\.target|event\.currentTarget)\.closest\(\s*(['"])\.cmp-ctr\1\s*\)\.id\s*\]/g,
+                            `mip4U.global['${nodeId}']`
+                        );
                         if (initCmp.script && typeof initCmp.script === 'object') {
                             Object.keys(initCmp.script).forEach(funcName => {
                                 let code = initCmp.script[funcName];
                                 let func = code;
-                                if (typeof code === 'string') { try { func = new Function("data", "scope", "return " + code)(null, null); } catch (e) { console.error(`Error parsing script for ${funcName}`, e); } }
+                                if (typeof code === 'string') {
+                                    try {
+                                        const safeCode = window.__qsSanitizeCompScript(code);
+                                        func = new Function("data", "scope", "return " + safeCode)(null, null);
+                                    } catch (e) {
+                                        console.error(`Error parsing script for ${funcName}`, e);
+                                    }
+                                }
                                 mip.global[nodeId][funcName] = func;
                                 const regex = new RegExp(`mip4U\\.global\\.${funcName}`, 'g');
                                 nodeTemplate = nodeTemplate.replace(regex, `mip4U.global['${nodeId}'].${funcName}`);
@@ -5112,7 +5146,7 @@ Study this example carefully.
                                                     let fnStr = config.script[key];
                                                     if (typeof fnStr === 'string') {
                                                         fnStr = fnStr.replace(/ttl\s*=\s*5000/g, "ttl = 5000");
-                                                        hydratedScript[key] = eval("(" + fnStr + ")");
+                                                        hydratedScript[key] = eval("(" + window.__qsSanitizeCompScript(fnStr) + ")");
                                                     } else {
                                                         hydratedScript[key] = fnStr;
                                                     }
