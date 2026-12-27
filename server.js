@@ -762,54 +762,65 @@ Schema:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: FLEXIBLE, MODERN TAILWIND CSS (NOT RIGID BOOTSTRAP)**
-- Express creative, domain-matched Tailwind styling inside \`template\` \u2014 do NOT force every component into the exact same stiff indigo header rectangle!
-  - Trigger/Button: sleek pill or gradient capsule card with glowing accent.
-  - Sensor/Display/Monitor: clean dark glass or crisp minimalist telemetry layout with \`tabular-nums\`.
-  - Processor/Router/Filter: airy modern card with subtle border/ring, concise icon badge, and clean status chip.
-  - Always support both light & dark modes harmoniously (\`bg-white/95 dark:bg-slate-900/95\`, \`border-slate-200/80 dark:border-slate-700/80\`).
-- Keep the canvas card **ultra-clean & compact**. Do NOT cram long forms, tables, or 5+ settings directly onto the card!
-- **Settings / Detail Modal Pattern (when helpful)**:
-  - Whenever a component has multiple parameters, rules, API URLs, filters, templates, or rich output inspection, keep only the summary/status + quick action button on the canvas card, and add a sleek **\u2699** button that calls:
+**RULE A: PROMPT-TRUE, BESPOKE VISUAL DESIGN (NEVER RIGID OR COOKIE-CUTTER)**
+- **Deeply match the user's exact aesthetic, mood, theme, and use case** BEFORE writing a single Tailwind class! Do NOT default to a stiff gray/white/indigo SaaS box!
+  - **Cute / Kawaii / Pastel / Imut / Lucu**: warm pastel palette (\`bg-pink-50\`, \`bg-rose-100\`, \`border-pink-200\`, \`from-pink-200 via-rose-100 to-amber-50\`), extra-rounded tactile silhouettes (\`rounded-[28px]\`, \`rounded-full\`), squishy pressed feedback (\`active:scale-95 transition-transform shadow-[0_3px_0_#f472b6]\`), soft bubbly font (\`font-extrabold tracking-wide\`), and charming inline SVG accents (tiny sparkles, heart, bow, bear/cat ears, or cute face!).
+  - **Retro / Pixel / Arcade / Cyberpunk / Neon**: dark OLED or cream retro bevels, glowing borders/shadows, monospace LED displays, tactile arcade buttons.
+  - **Glass / iOS / Apple / Minimalist**: translucent frosted surfaces (\`backdrop-blur-md bg-white/80 dark:bg-slate-900/80\`), razor-thin hairline borders, generous spacing, crisp hierarchy.
+  - **Hardware / Audio / IoT / Synth / Telemetry**: matte slate/brushed metal chassis, subtle status LEDs, segmented controls, crisp \`tabular-nums\` readouts.
+  - **Nature / Organic / Cafe / Cozy**: cream/sage/terracotta tones, organic rounding, warm editorial feel.
+  - **Pop / Brutalist / Comic**: thick dark borders (\`border-2 border-slate-900\`), crisp offset shadows (\`shadow-[4px_4px_0_#0f172a]\`), punchy saturated colors.
+  - Support light & dark mode harmoniously unless the requested aesthetic specifically calls for a dark/OLED or pastel themed shell (in which case keep strong text contrast in both modes!).
+- **ANTI-COPY RULE**: Do **NOT** copy the visual layout, colors, width, or \`\u2699 openSettings\` button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics (ports, inline events, safe scripts). Design the shape, colors, size, buttons, and layout 100% tailored to the user's prompt!
+- **Settings / Detail Modal Pattern (ONLY WHEN TRULY NEEDED)**:
+  - Do **NOT** add a \`\u2699\` settings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles!
+  - ONLY use \`openNodeModal\` when the component genuinely needs secondary/hidden configuration (e.g., API URL/headers, filter threshold/rules, regex, webhook payload template) that would clutter the canvas card.
+  - Pattern:
     \`mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' })\`
-  - Inside modal \`html\`, wire buttons/inputs with \`mip4U.global['\${this.id}'].saveSettings(this)\` (or \`this.closest('.cmp-ctr').id\` \u2014 \`openNodeModal\` auto-rewrites it too) and close via \`mip4U.global.closeNodeModal()\`.
+  - Inside modal \`html\`, **ALWAYS wire modal buttons using**:
+    \`onclick="mip4U.global.callActiveModalNode('saveSettings', this)"\`
+    (zero quote-escaping or nodeId interpolation issues!) and close via \`mip4U.global.closeNodeModal()\`.
   - Always escape dynamic user values before putting them into modal HTML strings.
 - Use a valid 24x24 Lucide-style SVG for \`icon\`.
 
 **RULE B: SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS**
 - **ONLY add ports the component genuinely needs** \u2014 NEVER add useless dummy ports!
-  - **Pure trigger / source** (e.g., Button, Test Trigger, Clock, Manual Input, Random Generator): **ONLY \`out\` port(s)** (no \`in\` port unless it also needs an external trigger/reset!).
-  - **Pure display / sink** (e.g., Debug, LED, Chart, Toast, Logger, Viewer): **ONLY \`in\` port(s)** (no \`out\` port unless it explicitly forwards events!).
-  - **Middle processor / transformer / router / interactive logic** (e.g., Counter, Filter, HTTP, Formatter, Switch-with-Input, AI Node): **BOTH \`in\` and \`out\` port(s)** matched to the actual data flow & branches (e.g., If/Else -> 1 \`in\` + 2 \`out\` for true/false; Math Add -> 2 \`in\` + 1 \`out\`).
+  - **Pure trigger / source** (e.g., Button, Test Trigger, Clock, Manual Input, Random Generator): **ONLY \`out\` port(s)**.
+  - **Pure display / sink** (e.g., Debug, LED, Chart, Toast, Logger, Viewer): **ONLY \`in\` port(s)**.
+  - **Interactive tool / processor / router** (e.g., Calculator, Counter, Filter, HTTP, Formatter, AI Node): **match real data flow** (e.g., Calculator = \`I1\` optional input + \`O1\` computed result; If/Else = \`I1\` + \`O1\` true + \`O2\` false; Math Add = \`I1\`, \`I2\` + \`O1\`).
   - Never return 0 ports.
 - **Port label badge (\`[LETTER][NUMBER]\`) \u2014 MANDATORY on EVERY port**:
-  - Format: exactly 1 uppercase letter + 1\u20132 digits: e.g. \`I1\`, \`I2\` for inputs, \`O1\`, \`O2\` for outputs (or semantic like \`R1\` reset, \`T1\` true, \`F1\` false).
-  - Include a brief \`description\` on every port so hover tooltips and Tours clearly explain what \`I1\`, \`O1\`, etc. do.
-- **Port Positioning (aligned to card width)**:
-  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or \`bg-rose-500\` for reset/error).
-  - Output ports: match card right edge (\`w-36\`=138, \`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218), \`className: "bg-teal-500"\` (or \`bg-emerald-500\` / \`bg-amber-500\` for branches).
+  - Format: 1 uppercase letter + 1\u20132 digits (\`I1\`, \`I2\`, \`O1\`, \`O2\`, or semantic \`R1\`, \`T1\`, \`F1\`).
+  - Include a brief \`description\` on every port so hover tooltips and Tours clearly explain what each pin does.
+- **Port Positioning (aligned to exact card width)**:
+  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or \`bg-rose-500\` / \`bg-pink-500\` matching theme!).
+  - Output ports: match card right edge (\`w-36\`=138, \`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218, \`w-60\`=234, \`w-64\`=250), \`className: "bg-teal-500"\` (or harmonious theme accent).
   - Space multiple ports vertically by at least 28px (e.g., \`y: 34, 64, 94\`) so port badges never overlap.
 
-**RULE C: CLICKABLE INTERACTIVE EVENTS**
+**RULE C: CLICKABLE INTERACTIVE EVENTS & 1-TO-1 SCRIPT CONTRACT**
 - AQULAS does NOT support \`addEventListener\` or \`<script>\` tags inside \`template\`.
-- ALL buttons, toggles, sliders, selects, inputs, and clickable controls MUST use inline HTML attributes calling the node instance:
+- ALL buttons, toggles, sliders, selects, inputs, and clickable controls MUST use inline HTML attributes:
   - Pattern: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)"\`
+  - Passing an argument is fine too: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].press(this, '7')"\`
   - Same for \`onchange\`, \`oninput\`, \`onkeydown\`, etc.
+- **STRICT 1-TO-1 CONTRACT**: Every SINGLE \`METHOD\` referenced in \`template\` (including \`openSettings\`, \`saveSettings\`, \`press\`, \`clear\`, \`equals\`, etc.) **MUST** be defined as a valid \`"function(...) { ... }"\` string inside \`script\`, with NO trailing semicolon after the closing \`}\` and NO method shorthand syntax!
 - Inside custom event methods (\`function(el) { ... }\`):
-  - \`this\` is the node scope object (NOT a DOM element). Always use \`this.id\`, \`this.state\`, and \`this.element\`. NEVER call \`this.closest('.cmp-ctr')\` or unguarded \`el.closest('.cmp-ctr').id\` inside a script method, and never replace an ancestor's \`innerHTML\` before reading attributes from \`el\`.
-  - Update DOM safely (check element exists before writing \`innerText\`/\`value\`).
+  - \`this\` is the node scope object (NOT a DOM element). Always use \`this.id\`, \`this.state\`, and \`this.element\`. NEVER call \`this.closest('.cmp-ctr')\` or unguarded \`el.closest('.cmp-ctr').id\` inside a script method!
+  - Update DOM safely (null-check every \`querySelector\`).
   - Push output downstream using: \`mip4U.global.executeFlow(this.id, 'port-out', outputData)\`.
 
-**RULE D: SMART, DEFENSIVE SCRIPT & FLOW LOGIC**
+**RULE D: SMART, COMPLETE, DEFENSIVE DOMAIN LOGIC**
 - \`script.main(data, scope, portId)\` is MANDATORY.
-  - Handle incoming data cleanly by checking \`portId\` when there are multiple input pins (e.g. \`if (portId === 'port-reset') { ... }\`).
-  - Guard DOM lookups with null checks (\`const el = scope.element?.querySelector('#display'); if (el) el.innerText = ...;\`).
-  - Handle edge cases cleanly (null/undefined, string vs number vs object payloads, invalid JSON, empty input).
-  - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (returning + calling executeFlow would double-fire outputs).
+  - Check \`portId\` when there are multiple input pins.
+  - Implement **REAL, COMPLETE functionality** matching the user's request \u2014 never half-baked stubs!
+    - Example (Calculator): real multi-digit input, decimals, \`+ - * / %\`, backspace, clear, safe arithmetic parser respecting operator precedence (NO raw \`eval\`!), divide-by-zero handling, live expression line, emit result to \`O1\` on \`=\`, accept incoming value on \`I1\`.
+    - Example (Timer/Clock): real interval guarded against duplicate timers (\`clearInterval(this.state._tid)\`).
+    - Example (Filter/Router): real rule comparison, clean branching to \`O1\`/\`O2\`, visual pass/block feedback.
+  - Handle edge cases cleanly (null/undefined, NaN, empty strings, string vs number vs object payloads).
+  - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (avoids double-firing).
   - For pure sink/display components with 0 output ports, update DOM and state without calling \`executeFlow\`.
-  - Never leave placeholder code like \`return data;\` when the component is supposed to transform, display, filter, toggle, configure, or emit events.
 
-### 3. GOLDEN EXAMPLE (clean card + modal settings + smart ports + labels)
+### 3. GOLDEN EXAMPLE (technical mechanics reference ONLY \u2014 DO NOT copy its visual style!)
 {
   "components": [
     {
@@ -826,7 +837,7 @@ Schema:
       "template": "<div class=\\"w-44 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-md p-3 flex flex-col gap-2\\"><div class=\\"flex items-center justify-between gap-2\\"><div class=\\"flex items-center gap-1.5 min-w-0\\"><span class=\\"w-2 h-2 rounded-full bg-emerald-500 shrink-0\\"></span><span class=\\"text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate\\">Threshold</span></div><button type=\\"button\\" title=\\"Pengaturan\\" class=\\"w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center cursor-pointer\\" onclick=\\"mip4U.global[this.closest('.cmp-ctr').id].openSettings(this)\\">&#9881;</button></div><div class=\\"flex items-baseline justify-between rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2\\"><span id=\\"limit-lbl\\" class=\\"text-[11px] font-semibold text-slate-500 dark:text-slate-400\\">&ge; 50</span><span id=\\"last-val\\" class=\\"text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums\\">&mdash;</span></div></div>",
       "script": {
         "main": "function(data, scope, portId) { const num = Number(data); if (!Number.isFinite(num)) return; const limit = Number(scope.state.threshold) || 0; const ok = num >= limit; scope.state.last = num; scope.state.passed = ok; const valEl = scope.element && scope.element.querySelector('#last-val'); if (valEl) { valEl.innerText = num; valEl.className = 'text-base font-mono font-bold tabular-nums ' + (ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'); } mip4U.global.executeFlow(scope.id, ok ? 'port-pass' : 'port-block', num); }",
-        "openSettings": "function(el) { const id = this.id; const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global[\\u0027' + id + '\\u0027].saveSettings(this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
+        "openSettings": "function(el) { const thr = Number(this.state.threshold) || 0; const html = '<div class=\\"space-y-3\\"><label class=\\"block text-xs font-semibold\\">Batas Minimum (Threshold)</label><input id=\\"qs-thr-inp\\" type=\\"number\\" value=\\"' + thr + '\\" class=\\"w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm\\"/><div class=\\"flex justify-end gap-2\\"><button type=\\"button\\" class=\\"px-3 py-1.5 text-xs rounded-lg bg-slate-200 dark:bg-slate-700\\" onclick=\\"mip4U.global.closeNodeModal()\\">Batal</button><button type=\\"button\\" class=\\"px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white\\" onclick=\\"mip4U.global.callActiveModalNode(\\u0027saveSettings\\u0027, this)\\">Simpan</button></div></div>'; mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan Threshold', subtitle: 'Atur nilai batas penyaringan O1 / O2', html: html }); }",
         "saveSettings": "function(el) { const inp = document.getElementById('qs-thr-inp'); const val = inp ? Number(inp.value) : 0; this.state.threshold = Number.isFinite(val) ? val : 0; const lbl = this.element && this.element.querySelector('#limit-lbl'); if (lbl) lbl.innerText = '>= ' + this.state.threshold; mip4U.global.closeNodeModal(); }"
       }
     }
@@ -894,7 +905,8 @@ Return STRICT JSON only matching this schema:
 
 Rules:
 - Reuse existing palette components whenever possible (use their EXACT id and EXACT portIds/types).
-- For any new customComponents: use flexible modern Tailwind (no rigid Bootstrap boxes), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and use mip4U.global.openNodeModal(...) when a component needs settings without cluttering its card.
+- For any new customComponents: design bespoke, prompt-matched Tailwind UI (NEVER stiff generic Bootstrap boxes; cute/pastel/retro/glass/hardware matched to request!), include ONLY needed ports (trigger=out only, display=in only, processor=in+out), give every port a [LETTER][NUMBER] label (I1, I2, O1, O2) + description, and ONLY add mip4U.global.openNodeModal(...) when hidden settings are genuinely needed (wire modal buttons via mip4U.global.callActiveModalNode('saveSettings', this)).
+- Every method referenced in template onclick/onchange MUST exist as a valid "function(...) { ... }" string inside script!
 - Inside custom script methods always use this.id / this.state / this.element (never this.closest('.cmp-ctr').id).
 - Only connect an 'out' port to an 'in' port! Never connect in-to-in or out-to-out.
 - Lay out nodes neatly from left to right with ~260px horizontal spacing and ~150px vertical spacing so wires are crisp and non-overlapping.
@@ -967,6 +979,80 @@ ${JSON.stringify(safeList, null, 2)}
 
 User update instruction:
 ${opts.prompt}`;
+}
+var TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION = `You are the Senior Tour Director & Interactive Choreographer for 'AQULAS' (Qulas Flow Studio), a visual flow-based low-code engine.
+You receive an ALREADY-GENERATED component (or flow) plus the available palette components.
+Your job is to CAREFULLY OBSERVE the actual component/flow structure (exact portIds, [LETTER][NUMBER] labels like I1/O1, exact button labels/selectors in template, state keys, script methods, and real behavior) and produce a COMPLETE, RUNNABLE, ANIMATED step-by-step interactive Tour!
+
+### OUTPUT FORMAT (STRICT JSON ONLY)
+- Return ONLY raw valid JSON starting with { and ending with }.
+- Do NOT use Markdown code fences. Do NOT add explanations outside JSON.
+
+Schema:
+{
+  "title": "Short engaging tour title",
+  "language": "id-ID",
+  "description": "What this hands-on interactive tour demonstrates",
+  "steps": [
+    {
+      "action": "add_node",
+      "nodeRef": "n1",
+      "componentId": "EXACT component id or name from target/palette",
+      "x": 280,
+      "y": 140,
+      "initialValue": "optional text for input nodes",
+      "title": "Short step title",
+      "narration": "Natural 1-2 sentence spoken narration mentioning port badges (I1/O1), buttons, or purpose."
+    }
+  ]
+}
+
+### SUPPORTED ACTIONS (use these EXACT action names!)
+1. \`add_node\` \u2014 Spawns a component onto the canvas with animated ghost cursor.
+   Fields: \`nodeRef\` (short alias like \`"n1"\`, \`"src1"\`, \`"dbg1"\`, \`"dst1"\`), \`componentId\` (EXACT id or name), \`x\`, \`y\` (neat left-to-right coords: src x=80, main x=310, dst/dbg x=570, y=140), optional \`initialValue\` / \`initialChecked\`.
+2. \`connect\` \u2014 Animates dragging a wire from an output port to an input port.
+   Fields: \`sourceRef\`, \`sourcePort\` (exact portId OR label like \`"O1"\`), \`targetRef\`, \`targetPort\` (exact portId OR label like \`"I1"\`). NEVER connect in-to-in or out-to-out!
+3. \`set_value\` \u2014 Types a real test value into an input field inside a node and triggers input/change.
+   Fields: \`nodeRef\`, \`value\`, optional \`selector\`, optional \`resultRef\` (e.g., \`"dbg1"\` to observe live output!).
+4. \`click_node\` \u2014 Moves cursor to a SPECIFIC button/control inside a node, clicks it, and lets data flow!
+   Fields: \`nodeRef\`, optional \`buttonText\` (EXACT visible text of the button, e.g., \`"7"\`, \`"+"\`, \`"="\`, \`"Send"\`, \`"\u2699"\` \u2014 CRITICAL for calculators or multi-button widgets!), optional \`selector\` (e.g. \`"#btn-eq"\`), optional \`payload\`, optional \`portId\`, optional \`resultRef\` (nodeRef to observe the live result!).
+5. \`execute\` \u2014 Runs a node directly with a test payload and observes output on \`resultRef\`.
+   Fields: \`nodeRef\`, optional \`payload\`, optional \`portId\`, optional \`resultRef\`.
+6. \`spotlight\` \u2014 Smoothly focuses and highlights a node while explaining or observing its output/behavior.
+   Fields: \`nodeRef\`, optional \`resultRef\`.
+7. \`disconnect\` \u2014 Smoothly detaches a specific wire between two nodes (great before rewiring to another node!).
+   Fields: \`sourceRef\`, \`sourcePort\`, \`targetRef\`, \`targetPort\`.
+8. \`remove_node\` \u2014 Smoothly removes a temporary node (automatically detaches all its wires!) \u2014 IDEAL when adding \`debug-component\` temporarily just to inspect/check an output, then removing it and reconnecting to a real destination component!
+   Fields: \`nodeRef\`.
+9. \`open_modal\` / \`close_modal\` \u2014 Only if the component truly has a settings modal button (\`openSettings\`).
+   Fields: \`nodeRef\`.
+
+### CHOREOGRAPHY RULES (SMART & OBSERVATIONAL)
+- Produce **6 to 11 crisp, realistic, runnable steps** in the exact execution order a real instructor would demonstrate on screen!
+- **For a COMPONENT tour**:
+  1. Start by spawning the newly generated component (\`add_node\`, \`nodeRef: "main1"\`, x: 300, y: 120) and briefly explaining its purpose, visual features, and ports (\`I1\`, \`O1\`, etc.).
+  2. If the component has an **input port**, spawn a suitable source node from the palette (e.g., \`button-component\` or text/input node if available) on the left (x: 60, y: 140) and \`connect\` its \`out\` port to the component's \`in\` port (\`I1\`).
+  3. If the component has an **output port**, spawn a temporary \`debug-component\` (\`nodeRef: "dbg1"\`, x: 560, y: 140) and \`connect\` the component's \`out\` port (\`O1\`) to \`dbg1\` (\`port-0\`) to inspect live output!
+  4. **Actually interact & execute step-by-step!** For interactive widgets (like a calculator), click real buttons sequentially using \`buttonText\` (e.g., click \`"2"\`, \`"+"\`, \`"3"\`, \`"="\`) and observe the result on \`resultRef: "dbg1"\`!
+  5. **Temporary debug cleanup & rewiring (when output exists!)**: Once the user has observed the output on \`dbg1\`, use \`remove_node\` on \`"dbg1"\` to show how a temporary debug node can be cleaned up cleanly once checking is done! (And if another meaningful output/display component exists in the palette, you may spawn it and \`connect\` \`O1\` to it \u2014 otherwise conclude with a \`spotlight\` on \`"main1"\`!)
+  6. Never reference a \`nodeRef\` after removing it with \`remove_node\`, and never reference a \`componentId\` that doesn't exist in the provided target or palette!
+- **For a FLOW tour**:
+  - Walk through the ALREADY-PLACED flow nodes by using their EXACT \`id\`s as \`nodeRef\` (do NOT re-spawn nodes that already exist in \`flow.nodes\`, EXCEPT if you want to spawn a temporary \`debug-component\` with a fresh alias like \`"tmp-dbg"\` to inspect an intermediate node's output, connect it, execute/observe \`resultRef: "tmp-dbg"\`, then \`remove_node\` \`"tmp-dbg"\` and keep or re-confirm the real downstream connection!).
+  - Explicitly reference port badges (\`O1 \u2192 I1\`), exact button labels, and expected live output in every narration!
+- Write warm, natural, concise Indonesian or English narration (1\u20132 sentences per step) matching the requested language \u2014 ready to be spoken aloud by TTS!`;
+function buildTourChoreographyUserPrompt(opts) {
+  const langLabel = opts.language === "id" ? 'Indonesian (language code: "id-ID")' : 'English (language code: "en-US")';
+  return `Tour language: ${langLabel}.
+Tour kind: ${opts.kind}.
+Original user request: ${opts.userRequest || "(none)"}
+
+Generated ${opts.kind === "flow" ? "FLOW" : "COMPONENT(S)"} to observe carefully (exact ids, ports, labels, buttons, methods, state):
+${JSON.stringify(opts.generatedSummary, null, 2)}
+
+Available palette components (you may use these exact IDs for helper triggers/debug/destinations):
+${JSON.stringify(opts.palette, null, 2)}
+
+Create the complete, runnable, step-by-step interactive Tour choreography JSON now.`;
 }
 
 // server.ts
@@ -1172,6 +1258,63 @@ ${JSON.stringify(steps, null, 2)}`,
       });
     }
   });
+  app.post("/api/gemini/generate-tour-choreography", async (req, res) => {
+    try {
+      const kind = req.body?.kind === "flow" ? "flow" : "component";
+      const language = String(req.body?.language || "id").trim();
+      const userRequest = String(req.body?.prompt || req.body?.userRequest || "").trim();
+      const generatedSummary = req.body?.generatedSummary || {};
+      const palette = Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 60) : [];
+      const wantsStream = Boolean(req.body?.stream);
+      const apiKey = resolveGeminiApiKey(req.body?.apiKey, process.env.GEMINI_API_KEY);
+      if (!apiKey) {
+        return res.status(401).json({
+          error: "API Key Gemini belum diisi. Masukkan API Key Anda di Pengaturan AI Provider."
+        });
+      }
+      const inputPrompt = buildTourChoreographyUserPrompt({
+        kind,
+        language,
+        userRequest,
+        generatedSummary,
+        palette
+      });
+      const model = resolveTextModel(req.body?.model || "gemini-helium");
+      if (wantsStream) {
+        await streamExpressSse(req, res, async (emit) => {
+          const result = await runGeminiJsonStreamInteraction(
+            apiKey,
+            {
+              model,
+              systemInstruction: TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
+              input: inputPrompt,
+              thinkingLevel: "minimal"
+            },
+            emit
+          );
+          emit("done", {
+            data: result.parsed,
+            chars: result.rawText.length,
+            chunks: result.chunks,
+            elapsedMs: result.elapsedMs
+          });
+        });
+        return;
+      }
+      const parsed = await runGeminiJsonInteraction(apiKey, {
+        model,
+        systemInstruction: TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION,
+        input: inputPrompt,
+        thinkingLevel: "minimal"
+      });
+      return res.json(parsed);
+    } catch (error) {
+      console.error("[AI Tour Choreography Error]", error);
+      return res.status(500).json({
+        error: error?.message || "Gagal menyusun koreografi Tour dengan AI."
+      });
+    }
+  });
   app.post("/api/gemini/tts", async (req, res) => {
     try {
       const text = String(req.body?.text || "").trim();
@@ -1210,7 +1353,7 @@ ${JSON.stringify(steps, null, 2)}`,
       const language = String(req.body?.language || "id").trim();
       const provider = req.body?.provider || {};
       const wantsStream = Boolean(req.body?.stream) && mode !== "test";
-      if (!prompt && mode !== "test") {
+      if (!prompt && mode !== "test" && mode !== "tour_choreography") {
         return res.status(400).json({ error: "Prompt tidak boleh kosong." });
       }
       const includeTour = req.body?.includeTour !== false;
@@ -1253,6 +1396,15 @@ Component: ${req.body?.componentName || ""}
 Description: ${req.body?.description || ""}
 Recorded actions:
 ${JSON.stringify(req.body?.steps || [], null, 2)}`;
+      } else if (mode === "tour_choreography") {
+        systemInstruction = TOUR_CHOREOGRAPHY_SYSTEM_INSTRUCTION;
+        userPrompt = buildTourChoreographyUserPrompt({
+          kind: req.body?.kind === "flow" ? "flow" : "component",
+          language,
+          userRequest: prompt || String(req.body?.userRequest || ""),
+          generatedSummary: req.body?.generatedSummary || {},
+          palette: Array.isArray(req.body?.palette) ? req.body.palette.slice(0, 60) : []
+        });
       }
       const allowLocalhost = process.env.NODE_ENV !== "production";
       if (wantsStream) {

@@ -1,0 +1,77 @@
+{
+  "routes": [
+    {
+      "routePath": "/api/ai/custom-text",
+      "mountPath": "/api/ai",
+      "method": "POST",
+      "module": [
+        "api/ai/custom-text.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/ai/custom-tts",
+      "mountPath": "/api/ai",
+      "method": "POST",
+      "module": [
+        "api/ai/custom-tts.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/ai/secrets-status",
+      "mountPath": "/api/ai",
+      "method": "GET",
+      "module": [
+        "api/ai/secrets-status.ts:onRequestGet"
+      ]
+    },
+    {
+      "routePath": "/api/gemini/generate-component",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/generate-component.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/gemini/generate-flow",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/generate-flow.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/gemini/generate-tour-choreography",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/generate-tour-choreography.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/gemini/generate-tour-script",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/generate-tour-script.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/gemini/tts",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/tts.ts:onRequestPost"
+      ]
+    },
+    {
+      "routePath": "/api/health",
+      "mountPath": "/api",
+      "method": "GET",
+      "module": [
+        "api/health.ts:onRequestGet"
+      ]
+    }
+  ],
+  "baseURL": "/"
+}
