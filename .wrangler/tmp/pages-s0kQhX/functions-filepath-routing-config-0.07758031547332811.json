@@ -41,6 +41,14 @@
       ]
     },
     {
+      "routePath": "/api/gemini/generate-tour-choreography",
+      "mountPath": "/api/gemini",
+      "method": "POST",
+      "module": [
+        "api/gemini/generate-tour-choreography.ts:onRequestPost"
+      ]
+    },
+    {
       "routePath": "/api/gemini/generate-tour-script",
       "mountPath": "/api/gemini",
       "method": "POST",

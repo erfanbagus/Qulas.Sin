@@ -5,6 +5,7 @@
     "/api/health",
     "/api/gemini/tts",
     "/api/gemini/generate-tour-script",
+    "/api/gemini/generate-tour-choreography",
     "/api/gemini/generate-flow",
     "/api/gemini/generate-component",
     "/api/ai/secrets-status",

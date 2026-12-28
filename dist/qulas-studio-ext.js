@@ -1245,6 +1245,11 @@
           const isChecked = selectedSet.has(key);
           const isActive = QulasExt.stagingIndex === index;
 
+          const hasTour = !!(parsed.tour && Array.isArray(parsed.tour.steps) && parsed.tour.steps.length > 0);
+          const tourBadge = hasTour
+            ? ` · <span class="text-sky-600 dark:text-sky-400 font-semibold">Tour ${parsed.tour.steps.length}</span>`
+            : '';
+
           const el = document.createElement('div');
           el.className = `qs-staging-card ${isChecked ? 'is-selected' : ''} ${isActive ? 'is-active' : ''}`;
           el.innerHTML = `
@@ -1256,13 +1261,14 @@
                   <div class="font-semibold text-sm truncate">${QulasExt.escapeHtml(parsed.name)}</div>
                   ${rev > 1 ? `<span class="qs-rev-badge">v${rev}</span>` : ''}
                 </div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${parsed.ports.length} port · ${Object.keys(parsed.state).length} state · <span class="${statusColor} font-semibold">${statusLabel}</span></div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${parsed.ports.length} port · ${Object.keys(parsed.state).length} state${tourBadge} · <span class="${statusColor} font-semibold">${statusLabel}</span></div>
               </div>
               <button type="button" onclick="mip4U.global.deleteFromStaging(${index})" class="text-slate-400 hover:text-red-500 p-1 text-xs" title="Hapus">✕</button>
             </div>
-            <div class="grid grid-cols-4 gap-1 mt-2.5">
+            <div class="grid ${hasTour ? 'grid-cols-5' : 'grid-cols-4'} gap-1 mt-2.5">
               <button type="button" onclick="QulasExt.openStagingItem(${index}, 'view')" class="py-1.5 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">View</button>
               <button type="button" onclick="QulasExt.openStagingItem(${index}, 'edit')" class="py-1.5 text-[11px] font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 text-white">Edit</button>
+              ${hasTour ? `<button type="button" onclick="QulasExt.playStagingTour(${index})" class="py-1.5 text-[11px] font-semibold rounded-lg bg-amber-500 hover:bg-amber-600 text-white" title="Putar Tour Komponen">▶ Tour</button>` : ''}
               <button type="button" onclick="QulasExt.openAIUpdateForStaging('single', ${index})" class="py-1.5 text-[11px] font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" title="Perbarui komponen ini dengan AI">AI Edit</button>
               <button type="button" onclick="QulasExt.saveSingleStagingToLibrary(${index})" class="py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500/40 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" title="Simpan ke Sidebar">Simpan</button>
             </div>
@@ -1363,6 +1369,38 @@
         QulasExt.toast('Perubahan disimpan kembali ke Manage List.', 'success');
       };
 
+      QulasExt.playStagingTour = (idx) => {
+        const rawComp = state.stagingList[idx];
+        if (!rawComp) return;
+        const parsed = serializeRawComp(rawComp);
+        const tour = parsed.tour;
+        if (!tour || !Array.isArray(tour.steps) || tour.steps.length === 0) {
+          QulasExt.toast('Komponen ini belum memiliki Tour.', 'info');
+          return;
+        }
+        const groupName = (document.getElementById('ce-inp-group')?.value || 'AI Components').trim() || 'AI Components';
+        const compId = rawComp.id || mip.createUUID();
+        const reg = QulasExt.registerSerializedComponent({ ...parsed, id: compId }, groupName);
+        if (!rawComp.id) rawComp.id = compId;
+        const targetId = reg?.id || compId;
+        const aliases = new Set([
+          String(compId).toLowerCase(),
+          String(parsed.name || '').toLowerCase(),
+          String(reg?.name || '').toLowerCase(),
+        ]);
+        const runnableTour = {
+          ...JSON.parse(JSON.stringify(tour)),
+          steps: tour.steps.map((s) => {
+            if (s.action === 'add_node' && s.componentId && aliases.has(String(s.componentId).toLowerCase())) {
+              return { ...s, componentId: targetId };
+            }
+            return s;
+          }),
+        };
+        mip.global.toggleStagingModal(false);
+        QulasExt.playTour(runnableTour);
+      };
+
       QulasExt.saveSingleStagingToLibrary = (idx) => {
         const rawComp = state.stagingList[idx];
         if (!rawComp) return;
@@ -1370,13 +1408,25 @@
         const parsed = serializeRawComp(rawComp);
         const groupName = (document.getElementById('ce-inp-group')?.value || 'AI Components').trim() || 'AI Components';
         const compId = rawComp.id || mip.createUUID();
+        const clonedTour = parsed.tour && Array.isArray(parsed.tour.steps) && parsed.tour.steps.length > 0
+          ? JSON.parse(JSON.stringify(parsed.tour))
+          : null;
+        const cleanPorts = (parsed.ports || []).map((p, i) => ({
+          x: Math.round(Number(p.x) || 0),
+          y: Math.round(Number(p.y) || 0),
+          type: p.type || 'in',
+          portId: p.portId || `port-${i}`,
+          ...(typeof p.label === 'string' && p.label.trim() ? { label: p.label.trim().toUpperCase() } : {}),
+          ...(typeof p.description === 'string' && p.description.trim() ? { description: p.description.trim() } : {}),
+          className: p.className || (p.type === 'out' ? 'bg-teal-500' : 'bg-orange-500'),
+        }));
         const fixedConfig = {
           style: parsed.style,
           template: parsed.template,
-          ports: parsed.ports,
+          ports: cleanPorts,
           state: parsed.state,
           script: parsed.script,
-          tour: parsed.tour,
+          tour: clonedTour,
         };
         const newComponent = {
           id: compId,
@@ -1384,6 +1434,7 @@
           type: 'init',
           icon: parsed.icon,
           savedConfig: fixedConfig,
+          tour: clonedTour,
           isSystem: false,
           init: () => fixedConfig,
         };
@@ -1399,7 +1450,8 @@
         if (mip.global.refreshSidebar) mip.global.refreshSidebar();
         mip.global.renderStagingList();
         QulasExt.renderStagingNavigator();
-        QulasExt.toast(`"${parsed.name}" disimpan ke grup "${groupName}".`, 'success');
+        QulasExt.scheduleAutoSave();
+        QulasExt.toast(`"${parsed.name}"${clonedTour ? ' + Tour' : ''} disimpan ke grup "${groupName}".`, 'success');
       };
 
       QulasExt.renderStagingNavigator = () => {
@@ -1444,6 +1496,7 @@
             QulasExt.stagingIndex = -1;
             QulasExt.renderStagingNavigator();
           }
+          if (QulasExt.scheduleAutoSave) QulasExt.scheduleAutoSave();
         };
         wrappedSaveAll._qsWrapped = true;
         mip.global.saveAllFromStaging = wrappedSaveAll;
@@ -2400,6 +2453,7 @@
                   comps[0].tour = generatedTour;
                   const sIdx = state.stagingList.findIndex((item) => item._qsKey && item._qsKey === comps[0]._qsKey);
                   if (sIdx >= 0) state.stagingList[sIdx].tour = generatedTour;
+                  if (mip.global.renderStagingList) mip.global.renderStagingList();
                   QulasExt.appendAIStreamLog(`✓ Fase 2 selesai: ${generatedTour.steps.length} langkah Tour interaktif siap diputar!`, 'success');
                 } else {
                   generatedTour = null;
@@ -2618,6 +2672,7 @@
         type: 'init',
         icon,
         savedConfig: fixedConfig,
+        tour: fixedConfig.tour,
         isSystem: false,
         init: () => fixedConfig,
       };
@@ -3909,19 +3964,28 @@ Schema:
 }
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
-- PROMPT-TRUE, BESPOKE VISUAL DESIGN (NEVER RIGID OR COOKIE-CUTTER): Deeply match the user's exact aesthetic, mood, theme, and personality BEFORE writing a single Tailwind class! Do NOT default to a stiff white/gray/indigo SaaS box!
-  - Cute / Kawaii / Pastel / Imut / Lucu: warm pastel palette (bg-pink-50, bg-rose-100, border-pink-200, from-pink-200 via-rose-100 to-amber-50), extra-rounded tactile silhouettes (rounded-[28px], rounded-full), squishy pressed buttons (active:scale-95 transition-transform shadow-[0_3px_0_#f472b6]), soft bubbly font (font-extrabold tracking-wide), and charming inline SVG details (sparkles, heart, cat/bear ears, or cute face!).
-  - Retro / Pixel / Arcade / Cyberpunk / Neon: dark OLED or cream retro bevels, glowing borders/shadows, monospace LED displays, tactile arcade buttons.
-  - Glass / iOS / Minimalist: translucent frosted surfaces (backdrop-blur-md), razor-thin hairline borders, generous spacing, refined hierarchy.
-  - Hardware / Audio / IoT / Synth: matte slate/metal chassis, subtle status LEDs, segmented controls, crisp tabular-nums readouts.
-  - Nature / Organic / Cozy: warm cream/sage/terracotta tones, organic rounding, calm feel.
-  - Pop / Brutalist / Comic: thick dark borders (border-2 border-slate-900), hard offset shadows (shadow-[4px_4px_0_#0f172a]), punchy accents.
-- ANTI-COPY RULE: Do NOT copy the visual layout, colors, width, or ⚙ openSettings button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every component from scratch to match the user's prompt!
+- RULE A — PROMPT-TRUE, EXPRESSIVE SILHOUETTES & ORNAMENTS (NEVER BOXY OR COOKIE-CUTTER): Deeply match the user's exact aesthetic, mood, theme, and personality BEFORE writing a single Tailwind class! Do NOT default to a stiff rectangular white/gray/indigo box!
+  - Cute / Kawaii / Pastel / Imut / Lucu: NEVER make a plain rectangular box! Craft a genuinely adorable, characterful silhouette using overflow-visible on the outer wrapper:
+    - Protruding curved ornaments: add cute inline SVG or CSS cat/bear/bunny ears, a pastel ribbon bow, scalloped cloud canopy, floating sparkles/hearts, or cozy blush cheeks peeking out above/beside the body (e.g. relative overflow-visible, ears/bow positioned with -top-5 left-1/2 -translate-x-1/2 or absolute -top-3.5 left-5)!
+    - Soft bubbly silhouette & candy depth: rounded-[32px], thick glossy border (border-[3px] border-pink-200 dark:border-pink-400/50), layered warm pastel gradient (bg-gradient-to-b from-pink-100 via-rose-50 to-amber-50), playful 3D bottom lip shadow (shadow-[0_9px_0_#f9a8d4,0_16px_28px_rgba(244,114,182,0.28)]).
+    - Curved inset screen & glossy shine: display inside a pill/super-ellipse window (rounded-[22px]) with subtle specular shine highlight arc, tiny cute face/mascot indicator that reacts when buttons are pressed or data arrives!
+    - Squishy tactile 3D keys: rounded-full / rounded-2xl candy buttons with 3D bevel (shadow-[0_3px_0_#f472b6] active:translate-y-[2px] active:shadow-none transition-all), distinct soft pastel colors for operators/clear/equals!
+    - Add custom playful CSS @keyframes in style (gentle wiggle/float for ears/bow, happy pop bounce on result/receive, sparkle twinkle) using unique component-prefixed class names.
+  - Retro / Pixel / Arcade / Cyberpunk / Neon: sculpted arcade bezel, corner chamfers, glowing neon strips, CRT/OLED monospace readout, tactile micro-switch keys.
+  - Glass / iOS / Minimalist: translucent frosted surfaces (backdrop-blur-md bg-white/80 dark:bg-slate-900/80), razor-thin hairline borders, luminous ambient tint, airy spacing.
+  - Hardware / Audio / IoT / Synth: matte anodized chassis, physical corner screws/knobs, subtle pulsing status LEDs, segmented switches, crisp tabular-nums readouts.
+  - Nature / Organic / Cozy: warm cream/sage/terracotta tones, organic blob/arch curves (rounded-t-[36px] rounded-b-[20px]), decorative leaf/wave SVG accents.
+  - Pop / Brutalist / Comic: thick dark borders (border-[3px] border-slate-900), hard offset shadows (shadow-[5px_5px_0_#0f172a]), punchy sticker badges.
+- ANTI-COPY RULE: Do NOT copy the visual layout, colors, width, or ⚙ openSettings button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every silhouette, ornament, palette, size, button, and animation from scratch to match the user's prompt!
 - SETTINGS MODAL (ONLY WHEN GENUINELY NEEDED): Do NOT add a ⚙ openSettings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles! Only use mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' }) when hidden/secondary configuration (API URL, threshold rules, regex, templates) would clutter the card. Inside modal HTML ALWAYS wire buttons with onclick="mip4U.global.callActiveModalNode('saveSettings', this)" and close with mip4U.global.closeNodeModal(). Escape dynamic values inside modal HTML.
 - SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed — NEVER dummy ports! Pure trigger/source -> ONLY 'out' port(s). Pure display/sink -> ONLY 'in' port(s). Interactive tool/processor/router -> match real flow (e.g. Calculator = I1 optional input + O1 result; If/Else = I1 + O1/O2). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
 - PORT POSITIONING: Input x: -6 (theme-harmonious or bg-orange-500). Output x matches exact card width (w-36->138, w-40->154, w-44->170, w-48->186, w-52->202, w-56->218, w-60->234, w-64->250). Space y by at least 28px so badges never overlap.
 - CLICKABLE EVENTS & 1-TO-1 CONTRACT: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput). EVERY method referenced in template MUST exist as a valid "function(...) { ... }" string inside script!
 - SMART, COMPLETE, DEFENSIVE DOMAIN LOGIC: script.main(data, scope, portId) is MANDATORY. Implement FULL real functionality matching the prompt (e.g., Calculator = real multi-digit input, decimals, + - * / %, backspace, clear, safe arithmetic parser respecting operator precedence with NO raw eval, divide-by-zero protection, live expression display, emits result on O1 on '=' and accepts incoming numbers on I1). Guard DOM lookups with null checks. Inside custom methods use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main. Pure sink components (0 out ports) update DOM/state without calling executeFlow.
+- RULE E — INTER-COMPONENT CONNECTION UX, SYNERGY & REACTIVE ANIMATIONS:
+  - Universal Payload Synergy: in main(data, scope, portId), accept plain primitives (number/string/boolean) AND common objects ({ value }, { expression }, { text }, { command }, { action }) gracefully so upstream Buttons, Inputs, Calculators, Switches, Timers, or Routers work together seamlessly!
+  - Synchronized Reactive Feedback (Visual + Animation): whenever data arrives at main, retrigger a brief CSS class animation on the component's display/mascot/indicator (el.classList.remove('cls'); void el.offsetWidth; el.classList.add('cls');) so the user sees immediate, alive synchronization! Whenever data is emitted via executeFlow, briefly animate the output indicator/result badge (and cute mood/status icon).
+  - Clean Predictable Output Types: emit real JS numbers for numeric outputs (not decorative strings with emojis!) so downstream nodes (Debug, LED, Formatter, or another Calculator) stay 100% compatible. Use unique component-prefixed CSS class names inside style (e.g. .kcalc-pop, .kcalc-ear-wiggle).
 
 ### 3. GOLDEN EXAMPLE (technical mechanics reference ONLY — DO NOT copy its visual style!)
 {
@@ -7475,7 +7539,7 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
         this.seedBuiltinExamplesAndTours(mip4U);
 
         try {
-          this._lastWorkspaceHash = JSON.stringify(this.exportFullWorkspace());
+          this._lastWorkspaceHash = this.getWorkspaceDirtyHash(this.exportFullWorkspace());
         } catch (e) {}
 
         if (!silent) {
@@ -8646,6 +8710,8 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
               y: Math.round(Number(p.y) || 0),
               type: p.type || 'in',
               portId: p.portId || `port-${i}`,
+              ...(typeof p.label === 'string' && p.label.trim() ? { label: p.label.trim().toUpperCase() } : {}),
+              ...(typeof p.description === 'string' && p.description.trim() ? { description: p.description.trim() } : {}),
               className: p.className || 'bg-sky-500',
             })),
             state: cfg?.state || {},
