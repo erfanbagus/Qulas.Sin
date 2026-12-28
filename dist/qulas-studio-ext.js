@@ -1958,6 +1958,14 @@
           if (match) {
             if (c.id) idAliasMap[String(c.id).toLowerCase()] = match.id;
             if (c.name) idAliasMap[String(c.name).toLowerCase()] = match.id;
+            const attachedTour = c.tour || tour;
+            if (attachedTour && Array.isArray(attachedTour.steps) && attachedTour.steps.length > 0 && !(match.savedConfig?.tour?.steps?.length)) {
+              const clonedTour = JSON.parse(JSON.stringify(attachedTour));
+              if (match.savedConfig) match.savedConfig.tour = clonedTour;
+              match.tour = clonedTour;
+              if (mip4U.global.refreshSidebar) mip4U.global.refreshSidebar();
+              if (QulasExt.scheduleAutoSave) QulasExt.scheduleAutoSave();
+            }
           } else {
             const reg = QulasExt.registerSerializedComponent(c, 'AI Components');
             if (reg) {
@@ -3964,28 +3972,28 @@ Schema:
 }
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
-- RULE A — PROMPT-TRUE, EXPRESSIVE SILHOUETTES & ORNAMENTS (NEVER BOXY OR COOKIE-CUTTER): Deeply match the user's exact aesthetic, mood, theme, and personality BEFORE writing a single Tailwind class! Do NOT default to a stiff rectangular white/gray/indigo box!
-  - Cute / Kawaii / Pastel / Imut / Lucu: NEVER make a plain rectangular box! Craft a genuinely adorable, characterful silhouette using overflow-visible on the outer wrapper:
-    - Protruding curved ornaments: add cute inline SVG or CSS cat/bear/bunny ears, a pastel ribbon bow, scalloped cloud canopy, floating sparkles/hearts, or cozy blush cheeks peeking out above/beside the body (e.g. relative overflow-visible, ears/bow positioned with -top-5 left-1/2 -translate-x-1/2 or absolute -top-3.5 left-5)!
-    - Soft bubbly silhouette & candy depth: rounded-[32px], thick glossy border (border-[3px] border-pink-200 dark:border-pink-400/50), layered warm pastel gradient (bg-gradient-to-b from-pink-100 via-rose-50 to-amber-50), playful 3D bottom lip shadow (shadow-[0_9px_0_#f9a8d4,0_16px_28px_rgba(244,114,182,0.28)]).
-    - Curved inset screen & glossy shine: display inside a pill/super-ellipse window (rounded-[22px]) with subtle specular shine highlight arc, tiny cute face/mascot indicator that reacts when buttons are pressed or data arrives!
-    - Squishy tactile 3D keys: rounded-full / rounded-2xl candy buttons with 3D bevel (shadow-[0_3px_0_#f472b6] active:translate-y-[2px] active:shadow-none transition-all), distinct soft pastel colors for operators/clear/equals!
-    - Add custom playful CSS @keyframes in style (gentle wiggle/float for ears/bow, happy pop bounce on result/receive, sparkle twinkle) using unique component-prefixed class names.
-  - Retro / Pixel / Arcade / Cyberpunk / Neon: sculpted arcade bezel, corner chamfers, glowing neon strips, CRT/OLED monospace readout, tactile micro-switch keys.
-  - Glass / iOS / Minimalist: translucent frosted surfaces (backdrop-blur-md bg-white/80 dark:bg-slate-900/80), razor-thin hairline borders, luminous ambient tint, airy spacing.
-  - Hardware / Audio / IoT / Synth: matte anodized chassis, physical corner screws/knobs, subtle pulsing status LEDs, segmented switches, crisp tabular-nums readouts.
-  - Nature / Organic / Cozy: warm cream/sage/terracotta tones, organic blob/arch curves (rounded-t-[36px] rounded-b-[20px]), decorative leaf/wave SVG accents.
-  - Pop / Brutalist / Comic: thick dark borders (border-[3px] border-slate-900), hard offset shadows (shadow-[5px_5px_0_#0f172a]), punchy sticker badges.
-- ANTI-COPY RULE: Do NOT copy the visual layout, colors, width, or ⚙ openSettings button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every silhouette, ornament, palette, size, button, and animation from scratch to match the user's prompt!
-- SETTINGS MODAL (ONLY WHEN GENUINELY NEEDED): Do NOT add a ⚙ openSettings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles! Only use mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' }) when hidden/secondary configuration (API URL, threshold rules, regex, templates) would clutter the card. Inside modal HTML ALWAYS wire buttons with onclick="mip4U.global.callActiveModalNode('saveSettings', this)" and close with mip4U.global.closeNodeModal(). Escape dynamic values inside modal HTML.
-- SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed — NEVER dummy ports! Pure trigger/source -> ONLY 'out' port(s). Pure display/sink -> ONLY 'in' port(s). Interactive tool/processor/router -> match real flow (e.g. Calculator = I1 optional input + O1 result; If/Else = I1 + O1/O2). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
-- PORT POSITIONING: Input x: -6 (theme-harmonious or bg-orange-500). Output x matches exact card width (w-36->138, w-40->154, w-44->170, w-48->186, w-52->202, w-56->218, w-60->234, w-64->250). Space y by at least 28px so badges never overlap.
-- CLICKABLE EVENTS & 1-TO-1 CONTRACT: Do NOT use addEventListener or <script> tags. Use inline handlers: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)" (same for onchange/oninput). EVERY method referenced in template MUST exist as a valid "function(...) { ... }" string inside script!
-- SMART, COMPLETE, DEFENSIVE DOMAIN LOGIC: script.main(data, scope, portId) is MANDATORY. Implement FULL real functionality matching the prompt (e.g., Calculator = real multi-digit input, decimals, + - * / %, backspace, clear, safe arithmetic parser respecting operator precedence with NO raw eval, divide-by-zero protection, live expression display, emits result on O1 on '=' and accepts incoming numbers on I1). Guard DOM lookups with null checks. Inside custom methods use this.id / this.state / this.element — NEVER call this.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main. Pure sink components (0 out ports) update DOM/state without calling executeFlow.
+- RULE 0 — MANDATORY PRE-CODE RESEARCH & ANATOMY BLUEPRINT (THINK LIKE AN INDUSTRIAL & PRODUCT DESIGNER):
+  - NEVER generate a bare, cramped, generic box! Mentally research the real-world physical/digital object the user requested and design EVERY authentic signature control, display, visual layer, property, and state inside that single cohesive component:
+    - MP3 / Music / Audio Player (w-72 or w-80, multi-stop translucent gradient chassis + ambient glow orbs!): (1) glossy scrolling marquee track title/artist display (@keyframes continuous scroll + elapsed/total tabular-nums timestamps), (2) animated multi-bar equalizer (8-12 glowing gradient bars pulsing staggered when playing, resting when paused, clickable EQ preset cycle!), (3) interactive rotary volume knob (SVG dial with glowing level arc + rotating notch + click/range/wheel + live % badge + mute), (4) clickable progress/seek bar, (5) full transport controls (Shuffle, Prev, hero Play/Pause, Next, Repeat), (6) collapsible/inline interactive Playlist (clickable rows, active highlight, durations, optional Web Audio synth preview / <audio> URL support + clean modal to add/edit tracks!).
+    - Cute / Kawaii / Pastel Calculator or Widget: overflow-visible rounded bubbly silhouette with protruding curved SVG/CSS ornaments (cat/bear/bunny ears, ribbon bow, scalloped cloud canopy, floating sparkles/hearts, blush cheeks), curved specular-shine LCD with reactive mascot expression, squishy 3D pastel candy keys, real safe parser!
+    - Audio Mixer / Synth / EQ Console: matte translucent chassis, rotary SVG knobs (Gain/Pan/Tone/FX), glowing vertical faders, VU level meters, illuminated mute/solo LEDs!
+    - Weather / Thermostat / Telemetry / Dashboard: layered gradient glass card, circular SVG dial/arc gauge, animated status SVG, hourly mini-bars, unit toggle (°C/°F), secondary metric chips!
+    - Timer / Pomodoro / Clock: circular SVG progress ring, mode tabs (Focus/Break), presets, ambient gradient shift per state, completion pulse!
+    - Any other component: (a) identity & live status header, (b) hero interactive display/viz, (c) authentic primary controls (knobs, sliders, pads, tabs, dials), (d) secondary management sub-panel (list/queue/presets/drawer), (e) structured state & zero dead buttons!
+- RULE A — EXPRESSIVE SILHOUETTES, GRADIENT & OPACITY LAYERING, MICRO-ANIMATIONS:
+  - Build a 3-layer surface hierarchy: (1) vibrant multi-stop outer gradient chassis (e.g. bg-gradient-to-br from-indigo-950/95 via-slate-900/90 to-fuchsia-950/90 or warm pastel from-pink-100/95 via-rose-50/95 to-amber-50/95), (2) ambient glow orbs inside a clipped inner backdrop layer (absolute inset-0 rounded-[...] overflow-hidden pointer-events-none) while keeping the outer wrapper overflow-visible so ornaments & ports never clip!, (3) translucent frosted inner panels (bg-white/10 backdrop-blur-md border border-white/15 or pastel bg-white/65 border-pink-200/80) with subtle specular inset highlights.
+  - Write real custom CSS @keyframes inside style with unique component-prefixed class names (.mp3x-marquee, .mp3x-eq-bar, .mp3x-spin, .kcalc-ear-wiggle, .kcalc-pop).
+  - Support light & dark mode harmoniously with crisp contrast and tabular-nums on numeric readouts.
+- ANTI-COPY RULE: Do NOT copy the visual layout, colors, cramped w-44 size, or ⚙ openSettings button from the Golden Example! Design every silhouette, dimension, control, ornament, palette, opacity layer, and animation 100% from scratch!
+- PROPERTY & MANAGEMENT MODAL: Do NOT clutter simple self-contained widgets with an unnecessary ⚙ button. DO include a clean management trigger (+ Track / Playlist / ⚙) when complex widgets genuinely benefit from managing playlists, URLs, API settings, thresholds, or presets. Inside modal HTML ALWAYS wire buttons via onclick="mip4U.global.callActiveModalNode('saveSettings', this)" and close via mip4U.global.closeNodeModal(). Escape dynamic values.
+- SMART PORT DIRECTION, COUNT, DYNAMIC WIDTH & [LETTER][NUMBER] LABELS: Include ONLY ports truly needed (trigger=out only, display=in only, flagship/processor=real in+out flow). Never return 0 ports. Every port MUST have label matching /^[A-Z][0-9]{1,2}$/ (I1, I2, O1, O2, or R1/T1/F1) and a brief description.
+- DYNAMIC WIDTH & EXACT PORT POSITIONING (STOP cramming rich widgets into w-44!): Tiny trigger w-40->154 / w-44->170; compact widget w-56->218 / w-64->250; rich flagship device (MP3 player, mixer, dashboard, detailed cute calculator) w-72->282, w-80->314, w-[340px]->334, w-96->378! Rule: Input x: -6, Output x = cardWidthPx - 6. Space y by >= 28px so badges never overlap.
+- CLICKABLE EVENTS & 1-TO-1 CONTRACT: No addEventListener or <script> tags. Inline handlers only: onclick="mip4U.global[this.closest('.cmp-ctr').id].YOUR_METHOD(this)". EVERY method referenced in template MUST exist as a valid "function(...) { ... }" string inside script!
+- SMART, COMPLETE, DEFENSIVE DOMAIN LOGIC: script.main(data, scope, portId) is MANDATORY. Structured state object, clearInterval cleanup before restarting timers, safe parsing (no raw eval), null-checked DOM queries. Inside custom methods use this.id / this.state / this.element — NEVER this.closest('.cmp-ctr').id inside script methods. Push outputs using mip4U.global.executeFlow(scope.id, 'port-out-id', payload) and DO NOT also return a value from main.
 - RULE E — INTER-COMPONENT CONNECTION UX, SYNERGY & REACTIVE ANIMATIONS:
-  - Universal Payload Synergy: in main(data, scope, portId), accept plain primitives (number/string/boolean) AND common objects ({ value }, { expression }, { text }, { command }, { action }) gracefully so upstream Buttons, Inputs, Calculators, Switches, Timers, or Routers work together seamlessly!
-  - Synchronized Reactive Feedback (Visual + Animation): whenever data arrives at main, retrigger a brief CSS class animation on the component's display/mascot/indicator (el.classList.remove('cls'); void el.offsetWidth; el.classList.add('cls');) so the user sees immediate, alive synchronization! Whenever data is emitted via executeFlow, briefly animate the output indicator/result badge (and cute mood/status icon).
-  - Clean Predictable Output Types: emit real JS numbers for numeric outputs (not decorative strings with emojis!) so downstream nodes (Debug, LED, Formatter, or another Calculator) stay 100% compatible. Use unique component-prefixed CSS class names inside style (e.g. .kcalc-pop, .kcalc-ear-wiggle).
+  - Universal Payload Synergy: in main(data, scope, portId), accept plain primitives (number/string/boolean) AND common objects ({ value }, { expression }, { text }, { command }, { action }) gracefully so upstream nodes work together seamlessly!
+  - Synchronized Reactive Feedback (Visual + Animation): whenever data arrives at main or emits via executeFlow, retrigger a brief CSS class animation on the display/mascot/indicator (el.classList.remove('cls'); void el.offsetWidth; el.classList.add('cls');).
+  - Clean Predictable Output Types: emit clean JS numbers/booleans/strings (no decorative emojis inside numeric outputs!). Use unique component-prefixed CSS class names inside style.
 
 ### 3. GOLDEN EXAMPLE (technical mechanics reference ONLY — DO NOT copy its visual style!)
 {
@@ -8567,55 +8575,62 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
     },
 
     injectSidebarTourButtons(mip) {
+      let isAttaching = false;
       const attachButtons = () => {
-        document.querySelectorAll('#components-wrapper .mipflow-component').forEach((card) => {
-          const compId = card.dataset.componentId;
-          if (!compId) return;
-          // Clean old actions container so re-renders stay accurate when a tour is added/removed
-          card.querySelector('.qs-comp-actions')?.remove();
-          card.querySelector('.qs-comp-tour-btn')?.remove();
+        if (isAttaching) return;
+        isAttaching = true;
+        try {
+          document.querySelectorAll('#components-wrapper .mipflow-component').forEach((card) => {
+            const compId = card.dataset.componentId;
+            if (!compId) return;
+            // Clean old actions container so re-renders stay accurate when a tour is added/removed
+            card.querySelector('.qs-comp-actions')?.remove();
+            card.querySelector('.qs-comp-tour-btn')?.remove();
 
-          const meta = QulasExt.findComponentMeta(compId);
-          const groupName = meta?.groupName || 'Custom';
-          const hasTour = QulasExt.hasComponentTour(compId);
+            const meta = QulasExt.findComponentMeta(compId);
+            const groupName = meta?.groupName || 'Custom';
+            const hasTour = QulasExt.hasComponentTour(compId);
 
-          const actions = document.createElement('div');
-          actions.className = 'qs-comp-actions';
+            const actions = document.createElement('div');
+            actions.className = 'qs-comp-actions';
 
-          // Optional Tour button: ONLY displayed when the component actually has a tour
-          if (hasTour) {
-            const tourBtn = document.createElement('button');
-            tourBtn.type = 'button';
-            tourBtn.className = 'qs-comp-tour-btn';
-            tourBtn.title = 'Putar Tour Panduan TTS';
-            tourBtn.setAttribute('aria-label', 'Putar Tour Panduan');
-            tourBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>`;
-            tourBtn.addEventListener('click', (ev) => {
+            // Optional Tour button: prominently displayed whenever the component has a saved/built-in tour
+            if (hasTour) {
+              const tourBtn = document.createElement('button');
+              tourBtn.type = 'button';
+              tourBtn.className = 'qs-comp-tour-btn';
+              tourBtn.title = 'Putar Tour Interaktif TTS';
+              tourBtn.setAttribute('aria-label', `Putar Tour ${meta?.comp?.name || compId}`);
+              tourBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-left:1px"><path d="M7 4.5v15l12.5-7.5L7 4.5z"/></svg>`;
+              tourBtn.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                QulasExt.playComponentTour(compId);
+              });
+              actions.appendChild(tourBtn);
+            }
+
+            // Edit Component button directly in sidebar
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'qs-comp-edit-btn';
+            editBtn.title = `Edit Komponen "${meta?.comp?.name || compId}"`;
+            editBtn.setAttribute('aria-label', 'Edit Komponen');
+            editBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
+            editBtn.addEventListener('click', (ev) => {
               ev.preventDefault();
               ev.stopPropagation();
-              QulasExt.playComponentTour(compId);
+              if (mip4U.global.loadComponentForEdit) {
+                mip4U.global.loadComponentForEdit(groupName, compId);
+              }
             });
-            actions.appendChild(tourBtn);
-          }
+            actions.appendChild(editBtn);
 
-          // Edit Component button directly in sidebar
-          const editBtn = document.createElement('button');
-          editBtn.type = 'button';
-          editBtn.className = 'qs-comp-edit-btn';
-          editBtn.title = `Edit Komponen "${meta?.comp?.name || compId}"`;
-          editBtn.setAttribute('aria-label', 'Edit Komponen');
-          editBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
-          editBtn.addEventListener('click', (ev) => {
-            ev.preventDefault();
-            ev.stopPropagation();
-            if (mip4U.global.loadComponentForEdit) {
-              mip4U.global.loadComponentForEdit(groupName, compId);
-            }
+            card.appendChild(actions);
           });
-          actions.appendChild(editBtn);
-
-          card.appendChild(actions);
-        });
+        } finally {
+          isAttaching = false;
+        }
       };
 
       const origRefresh = mip.global.refreshSidebar;
@@ -8627,6 +8642,20 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
         };
         wrapped._qsTourHooked = true;
         mip.global.refreshSidebar = wrapped;
+      }
+
+      // Safety observer in case #components-wrapper is replaced directly without calling refreshSidebar
+      const wrapper = document.getElementById('components-wrapper');
+      if (wrapper && !wrapper._qsTourObserved) {
+        wrapper._qsTourObserved = true;
+        const obs = new MutationObserver((mutations) => {
+          if (isAttaching) return;
+          const touchedCard = mutations.some((m) =>
+            Array.from(m.addedNodes).some((n) => n.nodeType === 1 && (n.matches?.('.mipflow-component') || n.querySelector?.('.mipflow-component')))
+          );
+          if (touchedCard) attachButtons();
+        });
+        obs.observe(wrapper, { childList: true, subtree: true });
       }
       attachButtons();
     },

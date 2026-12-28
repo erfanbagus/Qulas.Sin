@@ -762,45 +762,53 @@ Schema:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: PROMPT-TRUE, EXPRESSIVE SILHOUETTES & ORNAMENTS (NEVER BOXY OR COOKIE-CUTTER)**
-- **Deeply match the user's exact aesthetic, mood, theme, and personality** BEFORE writing a single Tailwind class! Do NOT default to a stiff rectangular white/gray/indigo card!
-  - **Cute / Kawaii / Pastel / Imut / Lucu**: **NEVER make a plain rectangular box!** Craft a genuinely adorable, characterful silhouette using \`overflow-visible\` on the outer wrapper:
-    - **Protruding curved ornaments**: add cute inline SVG or CSS **cat/bear/bunny ears, a pastel ribbon bow, scalloped cloud canopy, floating sparkles/hearts, or cozy blush cheeks** peeking out above/beside the body (e.g. \`relative overflow-visible\`, ears/bow positioned with \`-top-5 left-1/2 -translate-x-1/2\` or \`absolute -top-3.5 left-5\`)!
-    - **Soft bubbly silhouette & candy depth**: \`rounded-[32px]\`, thick glossy border (\`border-[3px] border-pink-200 dark:border-pink-400/50\`), layered warm pastel gradient (\`bg-gradient-to-b from-pink-100 via-rose-50 to-amber-50\`), playful 3D bottom lip shadow (\`shadow-[0_9px_0_#f9a8d4,0_16px_28px_rgba(244,114,182,0.28)]\`).
-    - **Curved inset screen & glossy shine**: display inside a pill/super-ellipse window (\`rounded-[22px]\`) with subtle specular shine highlight arc, tiny cute face/mascot indicator that reacts when buttons are pressed or data arrives!
-    - **Squishy tactile 3D keys**: rounded-full / \`rounded-2xl\` candy buttons with 3D bevel (\`shadow-[0_3px_0_#f472b6] active:translate-y-[2px] active:shadow-none transition-all\`), distinct soft pastel colors for operators/clear/equals!
-    - Add custom playful CSS \`@keyframes\` in \`style\` (e.g., gentle wiggle/float for ears/bow, happy pop bounce on result/receive, sparkle twinkle) using unique component-prefixed class names.
-  - **Retro / Pixel / Arcade / Cyberpunk / Neon**: sculpted arcade bezel, corner chamfers, glowing neon strips, CRT/OLED monospace readout, tactile micro-switch keys.
-  - **Glass / iOS / Apple / Minimalist**: translucent frosted surfaces (\`backdrop-blur-md bg-white/80 dark:bg-slate-900/80\`), razor-thin hairline borders, luminous ambient tint, airy spacing.
-  - **Hardware / Audio / IoT / Synth / Telemetry**: matte anodized chassis, physical corner screws/knobs, subtle pulsing status LEDs, segmented switches, crisp \`tabular-nums\` readouts.
-  - **Nature / Organic / Cafe / Cozy**: cream/sage/terracotta tones, organic blob/arch curves (\`rounded-t-[36px] rounded-b-[20px]\`), decorative leaf/wave SVG accents.
-  - **Pop / Brutalist / Comic**: thick ink borders (\`border-[3px] border-slate-900\`), hard offset shadows (\`shadow-[5px_5px_0_#0f172a]\`), bold sticker badges.
-  - Support light & dark mode harmoniously with crisp readable contrast!
-- **ANTI-COPY RULE**: Do **NOT** copy the visual layout, colors, width, or \`\u2699 openSettings\` button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every silhouette, ornament, palette, size, button, and animation 100% tailored to the user's prompt!
-- **Settings / Detail Modal Pattern (ONLY WHEN TRULY NEEDED)**:
-  - Do **NOT** add a \`\u2699\` settings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles!
-  - ONLY use \`openNodeModal\` when the component genuinely needs secondary/hidden configuration (e.g., API URL/headers, filter threshold/rules, regex, webhook payload template) that would clutter the canvas card.
-  - Pattern:
-    \`mip4U.global.openNodeModal({ nodeId: this.id, title: 'Pengaturan', subtitle: '...', html: '...' })\`
+**RULE 0: MANDATORY PRE-CODE RESEARCH & ANATOMY BLUEPRINT (THINK LIKE AN INDUSTRIAL & PRODUCT DESIGNER)**
+- **NEVER generate a bare, cramped, generic box!** Before emitting JSON, mentally research the real-world physical/digital object the user requested and design EVERY authentic signature control, display, visual layer, property, and state inside that single cohesive component:
+  - **MP3 / Music / Audio Player**: craft a gorgeous flagship media deck (\`w-72\` or \`w-80\`, rich multi-stop translucent gradient chassis with ambient glow orbs!) containing:
+    1. **Scrolling marquee display** (glossy dark/translucent recessed screen with CSS \`@keyframes\` marquee scrolling long track title & artist + glowing status badge + elapsed/total \`tabular-nums\` timestamps).
+    2. **Animated multi-bar equalizer** (8\u201312 distinct gradient bars that pulse dynamically at staggered rhythms when playing and rest smoothly when paused, plus clickable EQ preset cycle: Flat / Bass / Vocal / Club!).
+    3. **Interactive rotary volume knob** (tactile SVG dial with glowing progress arc + rotating indicator notch that responds to click/preset/+/- or integrated range control, live \`%\` readout, and Mute toggle!).
+    4. **Interactive seek / progress bar** (clickable/draggable gradient scrub bar updating playback time & emitting progress!).
+    5. **Full transport controls** (Shuffle, Prev, hero glowing Play/Pause button, Next, Repeat).
+    6. **Interactive Playlist section** (scrollable/toggleable tracklist with clickable rows, active-track animated indicator, track durations, AND optional Web Audio API soft synth preview/real \`<audio>\` URL support plus clean modal to manage/add tracks!).
+  - **Cute / Kawaii / Pastel / Imut / Lucu Calculator or Widget**: \`overflow-visible\` rounded bubbly silhouette with **protruding curved SVG/CSS ornaments** (cat/bear/bunny ears, pastel ribbon bow, scalloped cloud canopy, floating sparkles/hearts, blush cheeks), glossy curved inset screen with specular shine & reactive mascot expression, squishy 3D pastel candy keys, real precedent-aware parser!
+  - **Audio Mixer / Synth / Equalizer Console**: matte translucent chassis, **rotary SVG knobs** (Gain/Pan/Tone/Reverb), glowing vertical faders, stereo VU level meters, illuminated mute/solo LED buttons!
+  - **Weather / Thermostat / Telemetry / Dashboard**: layered gradient glass card, circular SVG dial/arc gauge, animated weather/status SVG illustration, hourly mini-bars, unit toggle (\`\xB0C/\xB0F\`), crisp secondary metric chips!
+  - **Timer / Pomodoro / Clock / Stopwatch**: circular SVG progress ring, mode tabs (Focus/Break/Long), lap/preset chips, ambient gradient mood shift per state, audio/visual completion pulse!
+  - **Any other requested component**: decompose it like a pro \u2014 (a) **Identity & live status header**, (b) **Hero interactive display/visualization**, (c) **Authentic primary controls** (knobs, sliders, pads, tabs, dials, switches), (d) **Secondary management sub-panel** (list/queue/history/presets/toggle drawer), (e) **Clean state & property management** so zero buttons are ever decorative or dead!
+
+**RULE A: EXPRESSIVE SILHOUETTES, GRADIENT & OPACITY LAYERING, MICRO-ANIMATIONS**
+- **Gradient & Opacity Depth (NEVER flat solid boxes!)**:
+  - Build a rich **3-layer surface hierarchy**: (1) vibrant multi-stop outer gradient chassis (\`bg-gradient-to-br from-indigo-950/95 via-slate-900/90 to-fuchsia-950/90\` or warm pastel \`from-pink-100/95 via-rose-50/95 to-amber-50/95\`), (2) soft **ambient glow orbs** inside a clipped inner backdrop layer (\`absolute inset-0 rounded-[...] overflow-hidden pointer-events-none\`) while keeping the **outer wrapper \`overflow-visible\`** so ornaments & ports never clip!, and (3) **translucent frosted inner panels** (\`bg-white/10 backdrop-blur-md border border-white/15\` or pastel \`bg-white/65 backdrop-blur-sm border-pink-200/80\`) with subtle specular top highlights (\`shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]\`).
+  - Match typography, icons, contrast, and accent glow to the prompt's theme (Cute/Kawaii, Cyberpunk/Neon, Glass/iOS, Retro Hi-Fi/Cassette, Hardware/Anodized, Organic/Cozy, Comic/Brutalist).
+  - Support light & dark mode harmoniously with razor-sharp text legibility (\`tabular-nums\` for all timers, percentages, frequencies, and readouts).
+- **Custom Scoped Animations (\`style\`)**: write genuine CSS \`@keyframes\` in \`style\` using unique component-prefixed class names (e.g., \`.mp3x-marquee\`, \`.mp3x-eq-bar\`, \`.mp3x-spin\`, \`.kcalc-ear-wiggle\`, \`.kcalc-pop\`) \u2014 smooth marquee scrolling, staggered equalizer bounce, glowing play pulse, vinyl/disc spin, gentle float/wiggle ornaments, and reactive arrival/emit flash!
+- **ANTI-COPY RULE**: Do **NOT** copy the visual layout, colors, cramped \`w-44\` size, or \`\u2699 openSettings\` button from the Golden Example! The Golden Example ONLY shows AQULAS technical wiring. Design every silhouette, dimension, control, ornament, palette, opacity layer, and animation 100% from scratch!
+- **Property & Management Modal (clean secondary management)**:
+  - Do NOT clutter simple self-contained widgets (dice, simple toggle, basic button) with an unnecessary \`\u2699\` button.
+  - DO add a clean management trigger (e.g. \`+ Track\` / \`Playlist\` / \`\u2699\`) when a complex widget genuinely benefits from managing data (e.g. adding custom MP3 URLs, editing playlist items, API URL/headers, filter thresholds, presets).
+  - Pattern: \`mip4U.global.openNodeModal({ nodeId: this.id, title: '...', subtitle: '...', html: '...' })\`
   - Inside modal \`html\`, **ALWAYS wire modal buttons using**:
     \`onclick="mip4U.global.callActiveModalNode('saveSettings', this)"\`
-    (zero quote-escaping or nodeId interpolation issues!) and close via \`mip4U.global.closeNodeModal()\`.
-  - Always escape dynamic user values before putting them into modal HTML strings.
+    and close via \`mip4U.global.closeNodeModal()\`. Always escape dynamic values inside modal HTML strings.
 - Use a valid 24x24 Lucide-style SVG for \`icon\`.
 
-**RULE B: SMART PORT DIRECTION, COUNT & [LETTER][NUMBER] LABELS**
+**RULE B: SMART PORT DIRECTION, COUNT, DYNAMIC WIDTH & [LETTER][NUMBER] LABELS**
 - **ONLY add ports the component genuinely needs** \u2014 NEVER add useless dummy ports!
-  - **Pure trigger / source** (e.g., Button, Test Trigger, Clock, Manual Input, Random Generator): **ONLY \`out\` port(s)**.
-  - **Pure display / sink** (e.g., Debug, LED, Chart, Toast, Logger, Viewer): **ONLY \`in\` port(s)**.
-  - **Interactive tool / processor / router** (e.g., Calculator, Counter, Filter, HTTP, Formatter, AI Node): **match real data flow** (e.g., Calculator = \`I1\` optional input + \`O1\` computed result; If/Else = \`I1\` + \`O1\` true + \`O2\` false; Math Add = \`I1\`, \`I2\` + \`O1\`).
+  - **Pure trigger / source** (Button, Clock, Manual Input, Random): **ONLY \`out\` port(s)**.
+  - **Pure display / sink** (Debug, LED, Chart, Toast, Logger): **ONLY \`in\` port(s)**.
+  - **Interactive flagship / processor / router** (MP3 Player, Calculator, Mixer, Filter, HTTP): **match real data flow** (e.g., MP3 Player = \`I1\` command/track control + \`O1\` track/status event + optional \`O2\` volume/progress; Calculator = \`I1\` optional input + \`O1\` result; If/Else = \`I1\` + \`O1\` true + \`O2\` false).
   - Never return 0 ports.
 - **Port label badge (\`[LETTER][NUMBER]\`) \u2014 MANDATORY on EVERY port**:
   - Format: 1 uppercase letter + 1\u20132 digits (\`I1\`, \`I2\`, \`O1\`, \`O2\`, or semantic \`R1\`, \`T1\`, \`F1\`).
   - Include a brief \`description\` on every port so hover tooltips and Tours clearly explain what each pin does.
-- **Port Positioning (aligned to exact card width)**:
-  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or theme-harmonious accent like \`bg-rose-400\` / \`bg-pink-400\`).
-  - Output ports: match card right edge (\`w-36\`=138, \`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218, \`w-60\`=234, \`w-64\`=250), \`className: "bg-teal-500"\` (or harmonious theme accent).
-  - Space multiple ports vertically by at least 28px (e.g., \`y: 34, 64, 94\`) so port badges never overlap.
+- **Dynamic Card Width & Exact Port Alignment (STOP cramming rich widgets into \`w-44\`!)**:
+  - Choose the natural ergonomic width for the component:
+    - Simple trigger/sensor: \`w-40\` (160px \u2192 \`x: 154\`) or \`w-44\` (176px \u2192 \`x: 170\`)
+    - Compact tool/widget: \`w-56\` (224px \u2192 \`x: 218\`) or \`w-64\` (256px \u2192 \`x: 250\`)
+    - Rich flagship device (MP3 player, mixer, dashboard, cute detailed calculator): **\`w-72\` (288px \u2192 \`x: 282\`), \`w-80\` (320px \u2192 \`x: 314\`), \`w-[340px]\` (\`x: 334\`), or \`w-96\` (384px \u2192 \`x: 378\`)**!
+  - Formula: **Input ports \`x: -6\`**, **Output ports \`x: cardWidthPx - 6\`**!
+  - Match port accent colors harmoniously with the component's gradient palette. Space multiple ports vertically by at least 28px (e.g., \`y: 44, 78, 112\`) so badges never overlap.
 
 **RULE C: CLICKABLE INTERACTIVE EVENTS & 1-TO-1 SCRIPT CONTRACT**
 - AQULAS does NOT support \`addEventListener\` or \`<script>\` tags inside \`template\`.
@@ -964,11 +972,12 @@ Schema:
 - Preserve existing functionality, fields, and working handlers that the user did NOT ask to remove or change.
 - If the user asks to preserve structure, keep existing \`name\`, \`portId\` values, and port \`type\`s unchanged unless explicitly instructed otherwise.
 - Keep AQULAS rules strictly:
+  - Research real-world anatomy & signature controls when upgrading UI (e.g. rotary volume knobs, animated multi-bar equalizers, scrolling marquee displays, clickable seek bars, collapsible playlists, circular gauges, protruding curved ornaments) \u2014 NEVER flatten rich widgets into stiff boxes!
+  - Use rich multi-stop gradients + layered opacity glassmorphism (\`bg-gradient-to-br ...\`, \`bg-white/10 backdrop-blur-md border border-white/15\`, ambient glow orbs inside a clipped inner layer while keeping outer wrapper \`overflow-visible\`) with crisp light/dark readability.
   - Valid 24x24 Lucide-style SVG \`icon\`.
-  - Clean Tailwind CSS with light/dark support (\`bg-white dark:bg-slate-900\`, \`text-slate-800 dark:text-slate-100\`, \`border-slate-200 dark:border-slate-700\`).
-  - Input ports at \`x: -6\`; output ports matching card width (\`w-40\`\u2192154, \`w-44\`\u2192170, \`w-48\`\u2192186, \`w-52\`\u2192202, \`w-56\`\u2192218); vertical spacing \u2265 26px.
+  - Input ports at \`x: -6\`; output ports dynamically matching exact card width (\`outputPort.x = cardWidthPx - 6\`, e.g., \`w-44\`\u2192170, \`w-56\`\u2192218, \`w-64\`\u2192250, \`w-72\`\u2192282, \`w-80\`\u2192314, \`w-96\`\u2192378); vertical spacing \u2265 28px.
   - Inline HTML events only: \`onclick="mip4U.global[this.closest('.cmp-ctr').id].METHOD(this)"\`. Never use \`addEventListener\` or \`<script>\` tags inside \`template\`.
-  - \`script.main(data, scope, portId)\` is mandatory. Push outputs with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and do NOT double-fire by also returning the value.`;
+  - \`script.main(data, scope, portId)\` is mandatory. Structure \`state\` cleanly, guard timers with \`clearInterval\`, push outputs with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and do NOT double-fire by also returning the value.`;
 function buildComponentUpdateUserPrompt(opts) {
   const safeList = (Array.isArray(opts.components) ? opts.components : []).slice(0, 20).map((c, idx) => ({
     targetKey: String(c?.targetKey || c?.id || `item-${idx}`),
@@ -1148,7 +1157,7 @@ User request: ${prompt}`;
               model,
               systemInstruction,
               input: inputPrompt,
-              thinkingLevel: "low"
+              thinkingLevel: "medium"
             },
             emit
           );
@@ -1165,7 +1174,7 @@ User request: ${prompt}`;
         model,
         systemInstruction,
         input: inputPrompt,
-        thinkingLevel: "low"
+        thinkingLevel: "medium"
       });
       return res.json(parsed);
     } catch (error) {
