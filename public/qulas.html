@@ -2258,7 +2258,12 @@
                         }
 
                         if (mState.searchQuery) items = items.filter(i => i.name.toLowerCase().includes(mState.searchQuery) || i.group.toLowerCase().includes(mState.searchQuery));
-                        if (items.length === 0) { container.innerHTML = `<div class="p-8 text-center text-gray-400">No data found.</div>`; return; }
+                        if (items.length === 0) {
+                            container.innerHTML = `<div class="p-8 text-center text-gray-400">No data found.</div>`;
+                            document.getElementById('mgr-status-text').innerText = '0 items shown';
+                            mip.global.mgrSyncSelectionUI([]);
+                            return;
+                        }
 
                         items.forEach(item => {
                             const row = document.createElement('div');
@@ -2277,7 +2282,7 @@
                                 }
 
                                 row.innerHTML = `
-                                    <div class="mr-3"><input type="checkbox" class="w-4 h-4 rounded text-indigo-600 cursor-pointer" ${isChecked} onchange="mip4U.global.mgrToggleSelect('${item.id}', this.checked)"></div>
+                                    <div class="mr-3"><input type="checkbox" data-mgr-id="${item.id}" class="w-4 h-4 rounded text-indigo-600 cursor-pointer" ${isChecked} onchange="mip4U.global.mgrToggleSelect('${item.id}', this.checked)"></div>
                                     <div class="w-8 h-8 text-gray-500 mr-3 flex-shrink-0 bg-gray-100 rounded flex items-center justify-center overflow-hidden">${item.icon || '?'}</div>
                                     <div class="flex-1 min-w-0"><h4 class="text-sm font-bold text-gray-700 truncate">${item.name}</h4><p class="text-xs text-gray-400 truncate">${item.group}</p></div>
                                     <div class="flex items-center gap-2">
@@ -2287,22 +2292,165 @@
                             }
                             container.appendChild(row);
                         });
-                        document.getElementById('mgr-status-text').innerText = `${items.length} items shown`;
+                        const selectableItems = items.filter(i => i.type !== 'header');
+                        document.getElementById('mgr-status-text').innerText = mState.selectedItems.size > 0
+                            ? `${selectableItems.length} items shown · ${mState.selectedItems.size} selected`
+                            : `${selectableItems.length} items shown`;
+                        mip.global.mgrSyncSelectionUI(selectableItems);
                     };
-                    mip.global.mgrToggleSelect = (id, checked) => { if (checked) mState.selectedItems.add(id); else mState.selectedItems.delete(id); };
 
-                    // --- DELETE Logic ---
-                    mip.global.mgrDeleteItem = (group, id, type, isSystem) => {
-                        if (isSystem) { alert("Cannot delete System Component."); return; }
-                        if (!confirm("Permanently delete this item?")) return;
-                        if (type === 'component') {
-                            const grpObj = mip4U.components.find(g => g.name === group);
-                            if (grpObj) { grpObj.data = grpObj.data.filter(c => c.id !== id); if (mip.global.refreshSidebar) mip.global.refreshSidebar(); }
-                        } else {
-                            mip4U.plugins.data = mip4U.plugins.data.filter(p => p.id !== id);
-                            alert("Plugin deleted. Reload to take effect.");
+                    mip.global.mgrSyncSelectionUI = (visibleItems = null) => {
+                        const selCount = mState.selectedItems.size;
+                        const delBtn = document.getElementById('btn-mgr-delete-selected');
+                        if (delBtn) {
+                            delBtn.disabled = selCount === 0;
+                            delBtn.textContent = selCount > 0 ? `Delete Selected (${selCount})` : 'Delete Selected';
                         }
-                        mip.global.mgrRenderList();
+                        const statusEl = document.getElementById('mgr-status-text');
+                        if (statusEl && visibleItems === null) {
+                            const base = (statusEl.innerText || '').split(' · ')[0];
+                            statusEl.innerText = selCount > 0 ? `${base} · ${selCount} selected` : base;
+                        }
+                        const allChk = document.getElementById('mgr-select-all');
+                        if (allChk) {
+                            const checkboxes = Array.from(document.querySelectorAll('#mgr-list-container input[type="checkbox"]'));
+                            const checkedCount = checkboxes.filter(cb => cb.checked).length;
+                            allChk.disabled = checkboxes.length === 0;
+                            allChk.checked = checkboxes.length > 0 && checkedCount === checkboxes.length;
+                            allChk.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+                        }
+                    };
+
+                    mip.global.mgrToggleSelectAll = (checked) => {
+                        const checkboxes = document.querySelectorAll('#mgr-list-container input[type="checkbox"][data-mgr-id]');
+                        checkboxes.forEach(cb => {
+                            const id = cb.dataset.mgrId;
+                            if (!id) return;
+                            cb.checked = !!checked;
+                            if (checked) mState.selectedItems.add(id);
+                            else mState.selectedItems.delete(id);
+                        });
+                        mip.global.mgrSyncSelectionUI();
+                    };
+
+                    mip.global.mgrToggleSelect = (id, checked) => {
+                        if (checked) mState.selectedItems.add(id);
+                        else mState.selectedItems.delete(id);
+                        mip.global.mgrSyncSelectionUI();
+                    };
+
+                    // --- DELETE Logic (Single + Bulk Selected) ---
+                    const mgrConfirm = (title, message, confirmLabel, onConfirm) => {
+                        if (window.QulasExt?.showConfirmDialog) {
+                            window.QulasExt.showConfirmDialog(title, message, confirmLabel, onConfirm);
+                        } else if (confirm(message)) {
+                            onConfirm();
+                        }
+                    };
+
+                    const mgrNotify = (msg, kind = 'info') => {
+                        if (window.QulasExt?.toast) window.QulasExt.toast(msg, kind);
+                        else console.log(`[Library Manager] ${msg}`);
+                    };
+
+                    mip.global.mgrDeleteItem = (group, id, type, isSystem) => {
+                        if (isSystem) { mgrNotify('Komponen sistem tidak dapat dihapus.', 'error'); return; }
+                        mgrConfirm(
+                            'Hapus Item?',
+                            'Item yang dipilih akan dihapus permanen dari Library Manager.',
+                            'Hapus',
+                            () => {
+                                if (type === 'component') {
+                                    const grpObj = mip4U.components.find(g => g.name === group);
+                                    if (grpObj) {
+                                        grpObj.data = (grpObj.data || []).filter(c => c.id !== id);
+                                        if (grpObj.data.length === 0) {
+                                            mip4U.components = mip4U.components.filter(g => g !== grpObj);
+                                        }
+                                        if (mip.global.refreshSidebar) mip.global.refreshSidebar();
+                                    }
+                                    mgrNotify('Komponen berhasil dihapus.', 'success');
+                                } else if (type === 'example') {
+                                    mip4U.examples = (mip4U.examples || []).filter(ex => ex.id !== id);
+                                    mgrNotify('Example berhasil dihapus.', 'success');
+                                } else {
+                                    mip4U.plugins.data = (mip4U.plugins.data || []).filter(p => p.id !== id);
+                                    mgrNotify('Plugin dihapus. Muat ulang halaman agar perubahan berlaku.', 'success');
+                                }
+                                mState.selectedItems.delete(id);
+                                if (window.QulasExt?.scheduleAutoSave) window.QulasExt.scheduleAutoSave();
+                                mip.global.mgrRenderList();
+                            }
+                        );
+                    };
+
+                    mip.global.mgrDeleteSelected = () => {
+                        if (mState.selectedItems.size === 0) {
+                            mgrNotify('Pilih item terlebih dahulu untuk dihapus.', 'info');
+                            return;
+                        }
+                        const tab = mState.activeTab;
+                        let deletableIds = [];
+                        let skippedSystem = 0;
+
+                        if (tab === 'components') {
+                            (mip4U.components || []).forEach(g => {
+                                (g.data || []).forEach(c => {
+                                    if (mState.selectedItems.has(c.id)) {
+                                        if (c.isSystem) skippedSystem++;
+                                        else deletableIds.push(c.id);
+                                    }
+                                });
+                            });
+                        } else if (tab === 'examples') {
+                            (mip4U.examples || []).forEach(ex => {
+                                if (mState.selectedItems.has(ex.id)) deletableIds.push(ex.id);
+                            });
+                        } else {
+                            (mip4U.plugins?.data || []).forEach(p => {
+                                if (mState.selectedItems.has(p.id)) deletableIds.push(p.id);
+                            });
+                        }
+
+                        if (deletableIds.length === 0) {
+                            mgrNotify(
+                                skippedSystem > 0
+                                    ? `${skippedSystem} komponen sistem yang dipilih tidak dapat dihapus.`
+                                    : 'Tidak ada item valid yang bisa dihapus.',
+                                'error'
+                            );
+                            return;
+                        }
+
+                        const delSet = new Set(deletableIds);
+                        const labelMap = { components: 'komponen', examples: 'example', plugins: 'plugin' };
+                        const tabLabel = labelMap[tab] || 'item';
+                        const skipNote = skippedSystem > 0 ? ` (${skippedSystem} komponen sistem akan dilewati otomatis.)` : '';
+
+                        mgrConfirm(
+                            `Hapus ${deletableIds.length} ${tabLabel}?`,
+                            `Item terpilih akan dihapus permanen dari Library Manager.${skipNote}`,
+                            `Hapus (${deletableIds.length})`,
+                            () => {
+                                if (tab === 'components') {
+                                    mip4U.components.forEach(g => {
+                                        if (Array.isArray(g.data)) g.data = g.data.filter(c => !delSet.has(c.id));
+                                    });
+                                    mip4U.components = mip4U.components.filter(g => Array.isArray(g.data) && g.data.length > 0);
+                                    if (mip.global.refreshSidebar) mip.global.refreshSidebar();
+                                    mgrNotify(`${deletableIds.length} komponen berhasil dihapus${skippedSystem > 0 ? ` (${skippedSystem} sistem dilewati)` : ''}.`, 'success');
+                                } else if (tab === 'examples') {
+                                    mip4U.examples = (mip4U.examples || []).filter(ex => !delSet.has(ex.id));
+                                    mgrNotify(`${deletableIds.length} example berhasil dihapus.`, 'success');
+                                } else {
+                                    mip4U.plugins.data = (mip4U.plugins.data || []).filter(p => !delSet.has(p.id));
+                                    mgrNotify(`${deletableIds.length} plugin dihapus. Muat ulang halaman agar perubahan berlaku.`, 'success');
+                                }
+                                delSet.forEach(id => mState.selectedItems.delete(id));
+                                if (window.QulasExt?.scheduleAutoSave) window.QulasExt.scheduleAutoSave();
+                                mip.global.mgrRenderList();
+                            }
+                        );
                     };
 
                     // --- EDIT ITEM Dispatcher ---
@@ -2773,9 +2921,16 @@
 
                                                 <button onclick="mip4U.global.mgrOpenIO('import')" class="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50">Import</button>
                                                 <button onclick="mip4U.global.mgrOpenIO('export')" class="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 rounded hover:bg-indigo-700">Export Selected</button>
+                                                <button id="btn-mgr-delete-selected" disabled onclick="mip4U.global.mgrDeleteSelected()" class="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-red-600 rounded hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition">Delete Selected</button>
                                             </div>
                                         </div>
-                                        <input id="mgr-search-input" type="text" autocomplete="off" placeholder="Search..." class="w-full pl-3 pr-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-indigo-500" oninput="mip4U.global.mgrHandleSearch(this)">
+                                        <div class="flex items-center gap-3">
+                                            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 cursor-pointer shrink-0 select-none">
+                                                <input id="mgr-select-all" type="checkbox" class="w-4 h-4 rounded text-indigo-600 cursor-pointer" onchange="mip4U.global.mgrToggleSelectAll(this.checked)">
+                                                <span>Select All</span>
+                                            </label>
+                                            <input id="mgr-search-input" type="text" autocomplete="off" placeholder="Search..." class="flex-1 pl-3 pr-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-indigo-500" oninput="mip4U.global.mgrHandleSearch(this)">
+                                        </div>
                                     </div>
 
                                     <div id="mgr-list-container" class="flex-1 overflow-y-auto bg-white custom-scrollbar"></div>
