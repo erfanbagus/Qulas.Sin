@@ -66,7 +66,7 @@ export const onRequestPost = async (context: PagesContext) => {
             model,
             systemInstruction,
             input: inputPrompt,
-            thinkingLevel: 'low',
+            thinkingLevel: 'medium',
           },
           emit
         );
@@ -83,7 +83,7 @@ export const onRequestPost = async (context: PagesContext) => {
       model,
       systemInstruction,
       input: inputPrompt,
-      thinkingLevel: 'low',
+      thinkingLevel: 'medium',
     });
     return jsonResponse(parsed);
   } catch (error: any) {

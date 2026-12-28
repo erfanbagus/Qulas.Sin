@@ -3401,8 +3401,8 @@ Study this example carefully.
                         else targetGroup.data.push(newComponent);
 
                         if (mip.global.refreshSidebar) mip.global.refreshSidebar();
-                        const actionMsg = state.editMode ? "Updated" : "Saved";
-                        alert(`Component ${actionMsg}!`);
+                        const actionMsg = state.editMode ? "diperbarui" : "disimpan";
+                        if (window.QulasExt?.toast) window.QulasExt.toast(`Komponen "${state.data.name}"${savedTour ? ' + Tour' : ''} berhasil ${actionMsg}!`, 'success');
                         mip.global.closeComponentEditor();
                     };
 
@@ -5371,6 +5371,7 @@ Study this example carefully.
                                     type: "init",
                                     icon: sc.icon,
                                     savedConfig: sc.savedConfig, // Preserve for bundling
+                                    tour: sc.savedConfig?.tour || sc.tour || null,
                                     init: (m) => {
                                         const hydratedScript = {};
                                         const config = sc.savedConfig || {};

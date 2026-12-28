@@ -113,7 +113,7 @@ async function startServer() {
               model,
               systemInstruction,
               input: inputPrompt,
-              thinkingLevel: 'low',
+              thinkingLevel: 'medium',
             },
             emit
           );
@@ -131,7 +131,7 @@ async function startServer() {
         model,
         systemInstruction,
         input: inputPrompt,
-        thinkingLevel: 'low',
+        thinkingLevel: 'medium',
       });
       return res.json(parsed);
     } catch (error: any) {
