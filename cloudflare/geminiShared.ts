@@ -432,16 +432,21 @@ Schema:
 
 ### 2. ARCHITECTURE RULES (CRITICAL)
 
-**RULE A: PROMPT-TRUE, BESPOKE VISUAL DESIGN (NEVER RIGID OR COOKIE-CUTTER)**
-- **Deeply match the user's exact aesthetic, mood, theme, and use case** BEFORE writing a single Tailwind class! Do NOT default to a stiff gray/white/indigo SaaS box!
-  - **Cute / Kawaii / Pastel / Imut / Lucu**: warm pastel palette (\`bg-pink-50\`, \`bg-rose-100\`, \`border-pink-200\`, \`from-pink-200 via-rose-100 to-amber-50\`), extra-rounded tactile silhouettes (\`rounded-[28px]\`, \`rounded-full\`), squishy pressed feedback (\`active:scale-95 transition-transform shadow-[0_3px_0_#f472b6]\`), soft bubbly font (\`font-extrabold tracking-wide\`), and charming inline SVG accents (tiny sparkles, heart, bow, bear/cat ears, or cute face!).
-  - **Retro / Pixel / Arcade / Cyberpunk / Neon**: dark OLED or cream retro bevels, glowing borders/shadows, monospace LED displays, tactile arcade buttons.
-  - **Glass / iOS / Apple / Minimalist**: translucent frosted surfaces (\`backdrop-blur-md bg-white/80 dark:bg-slate-900/80\`), razor-thin hairline borders, generous spacing, crisp hierarchy.
-  - **Hardware / Audio / IoT / Synth / Telemetry**: matte slate/brushed metal chassis, subtle status LEDs, segmented controls, crisp \`tabular-nums\` readouts.
-  - **Nature / Organic / Cafe / Cozy**: cream/sage/terracotta tones, organic rounding, warm editorial feel.
-  - **Pop / Brutalist / Comic**: thick dark borders (\`border-2 border-slate-900\`), crisp offset shadows (\`shadow-[4px_4px_0_#0f172a]\`), punchy saturated colors.
-  - Support light & dark mode harmoniously unless the requested aesthetic specifically calls for a dark/OLED or pastel themed shell (in which case keep strong text contrast in both modes!).
-- **ANTI-COPY RULE**: Do **NOT** copy the visual layout, colors, width, or \`⚙ openSettings\` button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics (ports, inline events, safe scripts). Design the shape, colors, size, buttons, and layout 100% tailored to the user's prompt!
+**RULE A: PROMPT-TRUE, EXPRESSIVE SILHOUETTES & ORNAMENTS (NEVER BOXY OR COOKIE-CUTTER)**
+- **Deeply match the user's exact aesthetic, mood, theme, and personality** BEFORE writing a single Tailwind class! Do NOT default to a stiff rectangular white/gray/indigo card!
+  - **Cute / Kawaii / Pastel / Imut / Lucu**: **NEVER make a plain rectangular box!** Craft a genuinely adorable, characterful silhouette using \`overflow-visible\` on the outer wrapper:
+    - **Protruding curved ornaments**: add cute inline SVG or CSS **cat/bear/bunny ears, a pastel ribbon bow, scalloped cloud canopy, floating sparkles/hearts, or cozy blush cheeks** peeking out above/beside the body (e.g. \`relative overflow-visible\`, ears/bow positioned with \`-top-5 left-1/2 -translate-x-1/2\` or \`absolute -top-3.5 left-5\`)!
+    - **Soft bubbly silhouette & candy depth**: \`rounded-[32px]\`, thick glossy border (\`border-[3px] border-pink-200 dark:border-pink-400/50\`), layered warm pastel gradient (\`bg-gradient-to-b from-pink-100 via-rose-50 to-amber-50\`), playful 3D bottom lip shadow (\`shadow-[0_9px_0_#f9a8d4,0_16px_28px_rgba(244,114,182,0.28)]\`).
+    - **Curved inset screen & glossy shine**: display inside a pill/super-ellipse window (\`rounded-[22px]\`) with subtle specular shine highlight arc, tiny cute face/mascot indicator that reacts when buttons are pressed or data arrives!
+    - **Squishy tactile 3D keys**: rounded-full / \`rounded-2xl\` candy buttons with 3D bevel (\`shadow-[0_3px_0_#f472b6] active:translate-y-[2px] active:shadow-none transition-all\`), distinct soft pastel colors for operators/clear/equals!
+    - Add custom playful CSS \`@keyframes\` in \`style\` (e.g., gentle wiggle/float for ears/bow, happy pop bounce on result/receive, sparkle twinkle) using unique component-prefixed class names.
+  - **Retro / Pixel / Arcade / Cyberpunk / Neon**: sculpted arcade bezel, corner chamfers, glowing neon strips, CRT/OLED monospace readout, tactile micro-switch keys.
+  - **Glass / iOS / Apple / Minimalist**: translucent frosted surfaces (\`backdrop-blur-md bg-white/80 dark:bg-slate-900/80\`), razor-thin hairline borders, luminous ambient tint, airy spacing.
+  - **Hardware / Audio / IoT / Synth / Telemetry**: matte anodized chassis, physical corner screws/knobs, subtle pulsing status LEDs, segmented switches, crisp \`tabular-nums\` readouts.
+  - **Nature / Organic / Cafe / Cozy**: cream/sage/terracotta tones, organic blob/arch curves (\`rounded-t-[36px] rounded-b-[20px]\`), decorative leaf/wave SVG accents.
+  - **Pop / Brutalist / Comic**: thick ink borders (\`border-[3px] border-slate-900\`), hard offset shadows (\`shadow-[5px_5px_0_#0f172a]\`), bold sticker badges.
+  - Support light & dark mode harmoniously with crisp readable contrast!
+- **ANTI-COPY RULE**: Do **NOT** copy the visual layout, colors, width, or \`⚙ openSettings\` button from the Golden Example! The Golden Example ONLY demonstrates AQULAS technical mechanics. Design every silhouette, ornament, palette, size, button, and animation 100% tailored to the user's prompt!
 - **Settings / Detail Modal Pattern (ONLY WHEN TRULY NEEDED)**:
   - Do **NOT** add a \`⚙\` settings button to self-contained widgets like calculators, clocks, buttons, dice, timers, or toggles!
   - ONLY use \`openNodeModal\` when the component genuinely needs secondary/hidden configuration (e.g., API URL/headers, filter threshold/rules, regex, webhook payload template) that would clutter the canvas card.
@@ -463,7 +468,7 @@ Schema:
   - Format: 1 uppercase letter + 1–2 digits (\`I1\`, \`I2\`, \`O1\`, \`O2\`, or semantic \`R1\`, \`T1\`, \`F1\`).
   - Include a brief \`description\` on every port so hover tooltips and Tours clearly explain what each pin does.
 - **Port Positioning (aligned to exact card width)**:
-  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or \`bg-rose-500\` / \`bg-pink-500\` matching theme!).
+  - Input ports: \`x: -6\` (left edge), \`className: "bg-orange-500"\` (or theme-harmonious accent like \`bg-rose-400\` / \`bg-pink-400\`).
   - Output ports: match card right edge (\`w-36\`=138, \`w-40\`=154, \`w-44\`=170, \`w-48\`=186, \`w-52\`=202, \`w-56\`=218, \`w-60\`=234, \`w-64\`=250), \`className: "bg-teal-500"\` (or harmonious theme accent).
   - Space multiple ports vertically by at least 28px (e.g., \`y: 34, 64, 94\`) so port badges never overlap.
 
@@ -483,12 +488,21 @@ Schema:
 - \`script.main(data, scope, portId)\` is MANDATORY.
   - Check \`portId\` when there are multiple input pins.
   - Implement **REAL, COMPLETE functionality** matching the user's request — never half-baked stubs!
-    - Example (Calculator): real multi-digit input, decimals, \`+ - * / %\`, backspace, clear, safe arithmetic parser respecting operator precedence (NO raw \`eval\`!), divide-by-zero handling, live expression line, emit result to \`O1\` on \`=\`, accept incoming value on \`I1\`.
+    - Example (Calculator): real multi-digit input, decimals, \`+ - * / %\`, backspace, clear, safe arithmetic parser respecting operator precedence (NO raw \`eval\`!), divide-by-zero handling, live expression line, emit result to \`O1\` on \`=\`, accept incoming value/expression/command on \`I1\`.
     - Example (Timer/Clock): real interval guarded against duplicate timers (\`clearInterval(this.state._tid)\`).
     - Example (Filter/Router): real rule comparison, clean branching to \`O1\`/\`O2\`, visual pass/block feedback.
   - Handle edge cases cleanly (null/undefined, NaN, empty strings, string vs number vs object payloads).
   - Push output with \`mip4U.global.executeFlow(scope.id, 'port-out-id', outputData)\` and DO NOT also return a value from \`main\` (avoids double-firing).
   - For pure sink/display components with 0 output ports, update DOM and state without calling \`executeFlow\`.
+
+**RULE E: INTER-COMPONENT CONNECTION UX, SYNERGY & REACTIVE ANIMATIONS**
+- Think carefully about **how this component feels when wired to ANY other component** in a live flow!
+- **Universal Payload Synergy**: in \`main(data, scope, portId)\`, accept plain primitives (number/string/boolean) **AND** common objects (e.g., \`{ value }\`, \`{ expression }\`, \`{ text }\`, \`{ command }\`, \`{ action }\`) gracefully so upstream Buttons, Inputs, Calculators, Switches, Timers, or Routers work together seamlessly without brittle type mismatches!
+- **Synchronized Reactive Feedback (Visual + Animation)**:
+  - Whenever data **arrives** at \`main\`, trigger a brief tactile animation on the component's display/mascot/indicator (e.g. retrigger a CSS class animation via \`el.classList.remove('cls'); void el.offsetWidth; el.classList.add('cls');\`) so the user sees immediate, alive synchronization!
+  - Whenever data is **emitted** via \`executeFlow\`, briefly animate the output indicator/result badge (and update any cute mood/status icon, e.g. sparkle flash or happy expression!).
+  - Emit clean, predictable values that downstream nodes (like \`Debug\`, \`LED\`, \`Formatter\`, or another \`Calculator\`) immediately understand — e.g. numbers as real JS numbers (not decorative strings with emojis!).
+  - Always use unique component-prefixed CSS class names inside \`style\` (e.g. \`.kcalc-pop\`, \`.kcalc-ear-wiggle\`) so multiple components never clash!
 
 ### 3. GOLDEN EXAMPLE (technical mechanics reference ONLY — DO NOT copy its visual style!)
 {

@@ -79,29 +79,53 @@
         }
 
         .node-executing {
-            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.45);
+            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.5), 0 10px 24px -6px rgba(14, 165, 233, 0.35);
+            animation: qsNodeSyncPulse 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes qsNodeSyncPulse {
+            0% { transform: scale(1); }
+            40% { transform: scale(1.03); }
+            100% { transform: scale(1); }
+        }
+
+        .qs-wire-active {
+            stroke-dasharray: 8 6 !important;
+            filter: drop-shadow(0 0 6px rgba(14, 165, 233, 0.75));
+            animation: qsWireDash 0.45s linear infinite;
+        }
+
+        @keyframes qsWireDash {
+            from { stroke-dashoffset: 28; }
+            to { stroke-dashoffset: 0; }
         }
 
         .flow-packet {
             position: fixed;
-            width: 8px;
-            height: 8px;
+            width: 9px;
+            height: 9px;
             border-radius: 9999px;
-            background: #22c55e;
+            background: #0ea5e9;
             pointer-events: none;
             z-index: 9500;
-            box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
-            animation: flowTravel 0.45s ease-out forwards;
+            box-shadow: 0 0 10px rgba(14, 165, 233, 0.9);
+            offset-rotate: 0deg;
+        }
+
+        .packet-true {
+            background: #22c55e;
+            box-shadow: 0 0 10px rgba(34, 197, 94, 0.9);
         }
 
         .packet-false {
-            background: #64748b;
-            box-shadow: 0 0 6px rgba(100, 116, 139, 0.6);
+            background: #f43f5e;
+            box-shadow: 0 0 10px rgba(244, 63, 94, 0.85);
         }
 
         @keyframes flowTravel {
-            0% { transform: scale(1); opacity: 1; }
-            100% { transform: scale(0.5); opacity: 0; }
+            0% { offset-distance: 0%; transform: scale(1.05); opacity: 1; }
+            85% { offset-distance: 100%; transform: scale(0.95); opacity: 1; }
+            100% { offset-distance: 100%; transform: scale(0.4); opacity: 0; }
         }
 
         /* Logic gate SVG styling */
@@ -1844,39 +1868,33 @@
                     // ... (Animation & Execution - Same as before) ...
                     mip.global.animateFlowConnection = (sourceId, targetId, sourcePortId, targetPortId, data) => {
                         return new Promise((resolve) => {
+                            const connId = `connection-${sourceId}-${sourcePortId}-${targetId}-${targetPortId}`;
+                            const svgContainer = document.querySelector(`[data-connection-id="${connId}"]`);
+                            if (!svgContainer) { resolve(); return; }
+                            const pathEl = svgContainer.querySelector('path');
+                            if (!pathEl) { resolve(); return; }
+                            const dAttr = pathEl.getAttribute('d');
+                            let pathLength = 180;
+                            try { pathLength = pathEl.getTotalLength() || 180; } catch (e) {}
+                            const durationSeconds = Math.max(0.28, Math.min(0.85, pathLength / 620));
 
+                            // Pulse the wire SVG path itself so connected nodes feel synchronized
+                            pathEl.classList.add('qs-wire-active');
 
-
-                            // --- LOGIKA WARNA MERAH JIKA FALSE ---
-
-                            if (data !== true && data !== false) {
-
-                                const connId = `connection-${sourceId}-${sourcePortId}-${targetId}-${targetPortId}`;
-                                const svgContainer = document.querySelector(`[data-connection-id="${connId}"]`);
-                                if (!svgContainer) { resolve(); return; }
-                                const pathEl = svgContainer.querySelector('path');
-                                if (!pathEl) { resolve(); return; }
-                                const dAttr = pathEl.getAttribute('d');
-                                const pathLength = pathEl.getTotalLength();
-                                const baseSpeed = 5000;
-                                const durationSeconds = Math.max(0.3, Math.min(2.0, pathLength / baseSpeed));
-
-                                const packet = document.createElement('div');
-                                packet.className = 'flow-packet';
-                                packet.classList.add('packet-false');
-                                packet.style.offsetPath = `path("${dAttr}")`;
-                                packet.style.animation = `flowTravel ${durationSeconds}s linear forwards`;
-                                const wrapper = svgContainer.closest('#flow-canvas-wrapper');
-                                if (wrapper) wrapper.appendChild(packet);
-                                else svgContainer.parentNode.appendChild(packet);
-                                setTimeout(() => { packet.remove(); resolve(); }, durationSeconds * 1000);
-                            } else {
+                            const packet = document.createElement('div');
+                            packet.className = 'flow-packet';
+                            if (data === true) packet.classList.add('packet-true');
+                            else if (data === false) packet.classList.add('packet-false');
+                            packet.style.offsetPath = `path("${dAttr}")`;
+                            packet.style.animation = `flowTravel ${durationSeconds}s cubic-bezier(0.22, 1, 0.36, 1) forwards`;
+                            const wrapper = svgContainer.closest('#flow-canvas-wrapper');
+                            if (wrapper) wrapper.appendChild(packet);
+                            else svgContainer.parentNode.appendChild(packet);
+                            setTimeout(() => {
+                                packet.remove();
+                                pathEl.classList.remove('qs-wire-active');
                                 resolve();
-                            }
-                            // -------------------------------------
-
-
-
+                            }, Math.round(durationSeconds * 1000));
                         });
                     };
                     // --- UPDATE PADA FUNGSI executeFlow ---
@@ -3275,8 +3293,8 @@ Study this example carefully.
                     // ... (Staging & Save Logic Same as before) ...
                     mip.global.toggleStagingModal = (show) => { const el = document.getElementById('staging-modal'); if (show) { el.classList.remove('hidden'); mip.global.renderStagingList(); } else { el.classList.add('hidden'); } };
                     mip.global.renderStagingList = () => { const container = document.getElementById('staging-list-content'); const countEl = document.getElementById('staging-count-badge'); container.innerHTML = ''; if (countEl) { countEl.innerText = state.stagingList.length; countEl.style.display = state.stagingList.length > 0 ? 'flex' : 'none'; } const btnSaveAll = document.getElementById('btn-staging-save-all'); if (btnSaveAll) { if (state.stagingList.length === 0) btnSaveAll.classList.add('hidden'); else btnSaveAll.classList.remove('hidden'); } if (state.stagingList.length === 0) { container.innerHTML = `<div class="text-center text-gray-400 text-sm mt-10">List is empty.<br>Generate with AI to populate.</div>`; return; } state.stagingList.forEach((comp, index) => { const el = document.createElement('div'); el.className = "flex items-center gap-3 p-3 border rounded bg-white hover:shadow-md transition mb-2"; el.innerHTML = ` <div class="w-8 h-8 text-gray-600 flex-shrink-0">${comp.icon || '?'}</div> <div class="flex-1 overflow-hidden"> <div class="font-bold text-sm truncate">${comp.name}</div> <div class="text-xs text-gray-400">Generated AI</div> </div> <button onclick="mip4U.global.loadFromStaging(${index})" class="text-xs bg-indigo-50 text-indigo-600 border border-indigo-200 px-3 py-1.5 rounded hover:bg-indigo-100 font-bold">Edit</button> <button onclick="mip4U.global.deleteFromStaging(${index})" class="text-gray-400 hover:text-red-500 p-1"> <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg> </button> `; container.appendChild(el); }); };
-                    mip.global.saveAllFromStaging = () => { if (state.stagingList.length === 0) return; const groupName = prompt("Enter Group Name for these components:", "AI Components"); if (!groupName) return; let successCount = 0; const dummyMip = { theme: mip4U.theme || { set: 'indigo', mode: 'light' }, global: { createUUID: () => 'TEMP' }, createUUID: () => 'TEMP', emit: () => { } }; state.stagingList.forEach(rawComp => { try { const newId = mip.createUUID(); let config = {}; try { config = rawComp.init ? rawComp.init(dummyMip) : rawComp; } catch (e) { config = rawComp; } const cleanPorts = (config.ports || []).map((p, i) => ({ ...p, x: Number(p.x) || 0, y: Number(p.y) || 0, type: p.type || 'in', portId: p.portId || `port-${i}`, className: p.className || `bg-${mip4U.theme.set}-500` })); const scriptStr = {}; if (config.script) { Object.keys(config.script).forEach(key => { scriptStr[key] = config.script[key].toString(); }); } const fixedConfig = { style: config.style || "", template: config.template || "<div>No Template</div>", ports: cleanPorts, state: config.state || {}, script: scriptStr }; const newComponent = { id: newId, name: rawComp.name || "Unnamed", type: "init", icon: rawComp.icon || "", savedConfig: fixedConfig, isSystem: false, init: (m) => fixedConfig }; let targetGroup = mip4U.components.find(c => c.name === groupName); if (!targetGroup) { targetGroup = { name: groupName, type: "group", data: [] }; mip4U.components.push(targetGroup); } targetGroup.data.push(newComponent); successCount++; } catch (err) { console.error("Failed to batch save:", rawComp.name, err); } }); if (state.stagedExamples && state.stagedExamples.length > 0) { if (!mip4U.examples) mip4U.examples = []; state.stagedExamples.forEach(ex => { ex.id = mip.createUUID(); ex.group = groupName; mip4U.examples.push(ex); }); state.stagedExamples = []; } state.stagingList = []; mip.global.toggleStagingModal(false); if (mip.global.refreshSidebar) mip.global.refreshSidebar(); alert(`Successfully saved ${successCount} components to group "${groupName}"!`); };
-                    mip.global.loadFromStaging = (index) => { const componentObj = state.stagingList[index]; if (!componentObj) return; const dummyMip = { theme: mip4U.theme || { set: 'indigo', mode: 'light' }, global: { createUUID: () => 'TEMP' }, createUUID: () => 'TEMP', emit: () => { } }; let config = {}; try { config = componentObj.init ? componentObj.init(dummyMip) : componentObj; } catch (e) { config = componentObj; } state.data.name = componentObj.name || "AI Component"; state.data.icon = componentObj.icon || ""; state.data.template = config.template || "<div>No Template</div>"; state.data.style = config.style || ""; state.data.initialState = JSON.stringify(config.state || {}, null, 2); state.data.ports = (config.ports || []).map((p, i) => ({ ...p, portId: p.portId || `port-${i}` })); state.data.script = {}; if (config.script) { Object.keys(config.script).forEach(key => { state.data.script[key] = config.script[key].toString(); }); } if (!state.data.script['main']) state.data.script['main'] = `function(data, scope){ return data; }`; document.getElementById('ce-inp-name').value = state.data.name; document.getElementById('ce-inp-icon').value = state.data.icon; mip.global.syncDataToState(); mip.global.renderStateList(); mip.global.renderPortsEditor(); mip.global.renderScriptSelect(); mip.global.switchEditorTab('property'); document.getElementById('ce-lang-select').value = 'html'; state.editorLanguage = 'html'; state.activeScript = 'main'; if (state.monacoInstance) { monaco.editor.setModelLanguage(state.monacoInstance.getModel(), 'html'); state.monacoInstance.setValue(state.data.template); } state.stagingList.splice(index, 1); mip.global.toggleStagingModal(false); };
+                    mip.global.saveAllFromStaging = () => { if (state.stagingList.length === 0) return; const groupName = (document.getElementById('ce-inp-group')?.value || '').trim() || "AI Components"; let successCount = 0; let tourCount = 0; const dummyMip = { theme: mip4U.theme || { set: 'indigo', mode: 'light' }, global: { createUUID: () => 'TEMP' }, createUUID: () => 'TEMP', emit: () => { } }; state.stagingList.forEach(rawComp => { try { const newId = rawComp.id || mip.createUUID(); let config = {}; try { config = rawComp.init ? rawComp.init(dummyMip) : rawComp; } catch (e) { config = rawComp; } const cleanPorts = (config.ports || []).map((p, i) => ({ ...p, x: Number(p.x) || 0, y: Number(p.y) || 0, type: p.type || 'in', portId: p.portId || `port-${i}`, ...(p.label ? { label: p.label } : {}), ...(p.description ? { description: p.description } : {}), className: p.className || `bg-${mip4U.theme.set}-500` })); const scriptStr = {}; if (config.script) { Object.keys(config.script).forEach(key => { scriptStr[key] = typeof config.script[key] === 'function' ? config.script[key].toString() : String(config.script[key]); }); } const rawTour = rawComp.tour || config.tour || null; const clonedTour = (rawTour && Array.isArray(rawTour.steps) && rawTour.steps.length > 0) ? JSON.parse(JSON.stringify(rawTour)) : null; if (clonedTour) tourCount++; const fixedConfig = { style: config.style || "", template: config.template || "<div>No Template</div>", ports: cleanPorts, state: config.state || {}, script: scriptStr, tour: clonedTour }; const newComponent = { id: newId, name: rawComp.name || "Unnamed", type: "init", icon: rawComp.icon || "", savedConfig: fixedConfig, tour: clonedTour, isSystem: false, init: (m) => fixedConfig }; let targetGroup = mip4U.components.find(c => c.name === groupName); if (!targetGroup) { targetGroup = { name: groupName, type: "group", data: [] }; mip4U.components.push(targetGroup); } const existingIdx = targetGroup.data.findIndex(c => c.id === newId); if (existingIdx >= 0) targetGroup.data[existingIdx] = newComponent; else targetGroup.data.push(newComponent); successCount++; } catch (err) { console.error("Failed to batch save:", rawComp.name, err); } }); if (state.stagedExamples && state.stagedExamples.length > 0) { if (!mip4U.examples) mip4U.examples = []; state.stagedExamples.forEach(ex => { ex.id = mip.createUUID(); ex.group = groupName; mip4U.examples.push(ex); }); state.stagedExamples = []; } state.stagingList = []; mip.global.toggleStagingModal(false); if (mip.global.refreshSidebar) mip.global.refreshSidebar(); if (window.QulasExt?.scheduleAutoSave) window.QulasExt.scheduleAutoSave(); if (window.QulasExt?.toast) window.QulasExt.toast(`${successCount} komponen${tourCount > 0 ? ` + ${tourCount} Tour` : ''} disimpan ke "${groupName}"!`, 'success'); };
+                    mip.global.loadFromStaging = (index) => { const componentObj = state.stagingList[index]; if (!componentObj) return; const dummyMip = { theme: mip4U.theme || { set: 'indigo', mode: 'light' }, global: { createUUID: () => 'TEMP' }, createUUID: () => 'TEMP', emit: () => { } }; let config = {}; try { config = componentObj.init ? componentObj.init(dummyMip) : componentObj; } catch (e) { config = componentObj; } state.data.id = componentObj.id || mip.createUUID(); state.data.name = componentObj.name || "AI Component"; state.data.icon = componentObj.icon || ""; state.data.template = config.template || "<div>No Template</div>"; state.data.style = config.style || ""; state.data.initialState = JSON.stringify(config.state || {}, null, 2); state.data.ports = (config.ports || []).map((p, i) => ({ ...p, portId: p.portId || `port-${i}` })); state.data.script = {}; if (config.script) { Object.keys(config.script).forEach(key => { state.data.script[key] = config.script[key].toString(); }); } if (!state.data.script['main']) state.data.script['main'] = `function(data, scope){ return data; }`; state.data.tour = componentObj.tour || config.tour || null; if (window.QulasExt?.loadTourDraftIntoEditor) window.QulasExt.loadTourDraftIntoEditor(state.data.tour); document.getElementById('ce-inp-name').value = state.data.name; document.getElementById('ce-inp-icon').value = state.data.icon; mip.global.syncDataToState(); mip.global.renderStateList(); mip.global.renderPortsEditor(); mip.global.renderScriptSelect(); mip.global.switchEditorTab('property'); document.getElementById('ce-lang-select').value = 'html'; state.editorLanguage = 'html'; state.activeScript = 'main'; if (state.monacoInstance) { monaco.editor.setModelLanguage(state.monacoInstance.getModel(), 'html'); state.monacoInstance.setValue(state.data.template); } state.stagingList.splice(index, 1); mip.global.toggleStagingModal(false); };
                     mip.global.deleteFromStaging = (index) => { state.stagingList.splice(index, 1); mip.global.renderStagingList(); };
                     mip.global.clearStagingList = () => { if (confirm("Clear all items?")) { state.stagingList = []; mip.global.renderStagingList(); } };
 
@@ -3361,10 +3379,13 @@ Study this example carefully.
 
                         const cleanPorts = state.data.ports.map(p => ({ ...p, x: Number(p.x) || 0, y: Number(p.y) || 0, type: p.type || 'in', className: p.className || `bg-gray-500` }));
 
-                        const fixedConfig = { style: state.data.style, template: state.data.template, ports: cleanPorts, state: parsedState, script: JSON.parse(JSON.stringify(state.data.script)) };
+                        const savedTour = (window.QulasExt?.tour?.currentDraft?.steps?.length > 0)
+                            ? JSON.parse(JSON.stringify(window.QulasExt.tour.currentDraft))
+                            : ((state.data.tour && Array.isArray(state.data.tour.steps) && state.data.tour.steps.length > 0) ? JSON.parse(JSON.stringify(state.data.tour)) : null);
+                        const fixedConfig = { style: state.data.style, template: state.data.template, ports: cleanPorts, state: parsedState, script: JSON.parse(JSON.stringify(state.data.script)), tour: savedTour };
 
                         const newComponent = {
-                            id: state.data.id, name: state.data.name, type: "init", icon: state.data.icon, savedConfig: fixedConfig, isSystem: false, init: (m) => { return fixedConfig; }
+                            id: state.data.id, name: state.data.name, type: "init", icon: state.data.icon, savedConfig: fixedConfig, tour: savedTour, isSystem: false, init: (m) => { return fixedConfig; }
                         };
 
                         if (state.editMode && state.originalGroup && state.originalId) {
