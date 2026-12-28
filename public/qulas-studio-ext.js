@@ -7493,11 +7493,32 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
       }
     },
 
+    getWorkspaceDirtyHash(workspace) {
+      try {
+        const cleanFlow = Array.isArray(workspace?.flow)
+          ? workspace.flow.map((tab) => {
+              if (!tab || typeof tab !== 'object') return tab;
+              const fill = tab.fill && typeof tab.fill === 'object' ? { ...tab.fill } : tab.fill;
+              if (fill && typeof fill === 'object') {
+                delete fill.pan;
+                delete fill.zoom;
+              }
+              return { ...tab, fill };
+            })
+          : [];
+        return JSON.stringify({
+          flow: cleanFlow,
+          components: Array.isArray(workspace?.components) ? workspace.components : [],
+          examples: Array.isArray(workspace?.examples) ? workspace.examples : [],
+        });
+      } catch (e) {
+        return '';
+      }
+    },
+
     saveWorkspace(manual = true) {
       const workspace = this.exportFullWorkspace();
-      try {
-        this._lastWorkspaceHash = JSON.stringify(workspace);
-      } catch (e) {}
+      this._lastWorkspaceHash = this.getWorkspaceDirtyHash(workspace);
       window.parent.postMessage({ type: 'QULAS_SAVE_WORKSPACE', workspace, manual }, '*');
     },
 
@@ -7511,16 +7532,11 @@ YOUR GOAL: Update and refine the PROVIDED existing Component Object(s) according
       this._autoSaveTimer = setTimeout(() => {
         if (this._isRestoringWorkspace) return;
         const workspace = this.exportFullWorkspace();
-        let hash = '';
-        try {
-          hash = JSON.stringify(workspace);
-        } catch (e) {
-          return;
-        }
-        if (hash === this._lastWorkspaceHash) return;
+        const hash = this.getWorkspaceDirtyHash(workspace);
+        if (!hash || hash === this._lastWorkspaceHash) return;
         this._lastWorkspaceHash = hash;
         window.parent.postMessage({ type: 'QULAS_SAVE_WORKSPACE', workspace, manual: false }, '*');
-      }, 2600);
+      }, 12000);
     },
 
     scheduleWorkspaceSave() {

@@ -20,7 +20,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, googleProvider, handleFirestoreError, isFirestoreQuotaError, OperationType } from './firebase';
 import type {
   Currency,
   ItemType,
@@ -75,15 +75,21 @@ export async function syncUserProfile(user: User, provider: 'google' | 'password
         updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(privateRef, {
-        displayName,
-        email,
-        photoURL,
-        updatedAt: serverTimestamp(),
-      });
+      const data = existing.data() || {};
+      if (data.displayName !== displayName || data.email !== email || data.photoURL !== photoURL) {
+        await updateDoc(privateRef, {
+          displayName,
+          email,
+          photoURL,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    if (!isFirestoreQuotaError(err)) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    }
+    return { uid, displayName, email, photoURL, provider };
   }
 
   try {
@@ -97,14 +103,19 @@ export async function syncUserProfile(user: User, provider: 'google' | 'password
         updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(publicRef, {
-        displayName,
-        photoURL,
-        updatedAt: serverTimestamp(),
-      });
+      const pubData = existingPub.data() || {};
+      if (pubData.displayName !== displayName || pubData.photoURL !== photoURL) {
+        await updateDoc(publicRef, {
+          displayName,
+          photoURL,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `publicProfiles/${uid}`);
+    if (!isFirestoreQuotaError(err)) {
+      handleFirestoreError(err, OperationType.WRITE, `publicProfiles/${uid}`);
+    }
   }
 
   return { uid, displayName, email, photoURL, provider };
@@ -404,7 +415,7 @@ export async function loadUserAISettings(
 
 const AI_LOGS_DOC_ID = 'ai_prompt_logs';
 export const AI_PROMPT_LOG_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
-const AI_PROMPT_LOG_MAX_ENTRIES = 200;
+const AI_PROMPT_LOG_MAX_ENTRIES = 50;
 
 export interface AIPromptLogEntry {
   id: string;
@@ -441,7 +452,7 @@ export function pruneAIPromptLogEntries(
       timestamp: ts,
       kind: String((item as any).kind || 'generate_component'),
       scope: String((item as any).scope || 'new'),
-      prompt: String((item as any).prompt || '').slice(0, 2000),
+      prompt: String((item as any).prompt || '').slice(0, 1000),
       language: String((item as any).language || 'id'),
       providerName: String((item as any).providerName || '').slice(0, 80),
       providerModel: String((item as any).providerModel || '').slice(0, 100),
@@ -503,12 +514,14 @@ export async function loadUserAIPromptLogs(
     if (!raw || typeof raw !== 'object') return null;
     const { entries, removedCount } = pruneAIPromptLogEntries((raw as any).entries, Date.now());
     const updatedAt = Number((raw as any).updatedAt) || Date.now();
-    // Immediately delete expired (> 3 days) entries from Firebase
+    // Persist pruned logs once when expired entries were removed (skip quietly if quota exhausted)
     if (removedCount > 0) {
       try {
         await saveUserAIPromptLogs(uid, entries, Date.now());
       } catch (pruneErr) {
-        console.warn('Failed to persist pruned AI logs to Firebase:', pruneErr);
+        if (!isFirestoreQuotaError(pruneErr)) {
+          console.warn('Failed to persist pruned AI logs to Firebase:', pruneErr);
+        }
       }
     }
     return { entries, updatedAt };
